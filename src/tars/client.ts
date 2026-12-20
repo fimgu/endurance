@@ -1,3 +1,4 @@
+import { openDrafts } from "../drafts.ts";
 import { createParser } from "eventsource-parser";
 import type {
   AgUiEvent, AgUiMessage, CapabilitiesResponse, FleetEvent, MessagesSnapshot,
@@ -181,6 +182,7 @@ export function createClient(address: string, token: string) {
             (event.input.threadId !== id || event.input.runId !== event.runId)) throw Error("Unexpected run input.");
         apply(event, cursor);
       }, ready),
+    openDrafts: (sessions: Set<string>) => openDrafts(base, token.trim(), sessions),
   };
 }
 
