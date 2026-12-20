@@ -1,7 +1,8 @@
-import { createEffect, createMemo, createSignal, For, onCleanup, onMount, Show } from "solid-js";
+import { createEffect, createMemo, createResource, createSignal, For, onCleanup, onMount, Show } from "solid-js";
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import { render } from "solid-js/web";
-import type { ResumeEntry, RunAgentRequest, SessionStatus } from "../contracts/tars";
+import type { ResumeEntry, SessionStatus } from "../contracts/tars";
+import { snapshot, type Attempt, type Delivery, type DraftStore } from "./drafts";
 import { samples } from "./fixtures";
 import { ApiError } from "./tars/client";
 import { connect, createLive, errorText, working, type Connection } from "./tars/live";
@@ -14,13 +15,25 @@ import mark from "../mark.svg";
 import "./style.css";
 
 type Row = { id: string; title: string; profile: string; status: SessionStatus };
-type Attempt = { source?: string; text: string; turn: RunAgentRequest };
+type WorkspaceProps = { connection?: Connection; local?: boolean; change: () => void };
 
-function Workspace(props: { connection?: Connection; local?: boolean; change: () => void }) {
+function Workspace(props: WorkspaceProps) {
   const connection = props.connection;
+  if (!connection || props.local) return <Conversation {...props} />;
+  const [restored] = createResource(async () => ({
+    store: await connection.client.openDrafts(new Set(connection.first.items.map(s => s.sessionId))),
+  }));
+  return <Show keyed when={restored()}>{result =>
+    <Conversation {...props} store={result.store} change={() => { result.store?.clear(); props.change(); }} />
+  }</Show>;
+}
+
+function Conversation(props: WorkspaceProps & { store?: DraftStore }) {
+  const connection = props.connection;
+  const saved = props.store?.saved;
   const [offline, setOffline] = createSignal(samples);
   const [selected, select] = createSignal<string | undefined>(
-    connection ? connection.first.items[0]?.sessionId : samples[0].id,
+    saved?.selected === null ? undefined : saved?.selected ?? (connection ? connection.first.items[0]?.sessionId : samples[0].id),
   );
   const live = connection && createLive(connection, selected);
   const [filter, setFilter] = createSignal("");
@@ -30,14 +43,23 @@ function Workspace(props: { connection?: Connection; local?: boolean; change: ()
   const [error, setError] = createSignal("");
   const [attempts, setAttempts] = createSignal(new Map<string | undefined, Attempt>());
   const uncertain = () => attempts().get(selected());
+  const [checks, setChecks] = createSignal(saved?.checks ?? new Map<string | undefined, Delivery>());
+  const check = () => checks().get(selected());
   function forgetAttempt(id?: string) {
     setAttempts(old => { const next = new Map(old); next.delete(id); return next; });
   }
   const runnable = connection?.profiles.filter(p => p.runnable);
-  const [profile, setProfile] = createSignal((runnable?.find(p => p.name === "default") ?? runnable?.[0])?.name ?? "");
+  const [profile, setProfile] = createSignal((runnable?.find(p => p.name === saved?.profile) ??
+    runnable?.find(p => p.name === "default") ?? runnable?.[0])?.name ?? "");
   const profileInfo = () => connection?.profiles.find(p => p.name === profile());
-  const [workspace, setWorkspace] = createSignal("");
-  const [drafts, setDrafts] = createSignal(new Map<string | undefined, string>());
+  const [workspace, setWorkspace] = createSignal(connection?.workspaces.find(w => w.workspaceId === saved?.workspace)?.workspaceId ?? "");
+  const [drafts, setDrafts] = createSignal(saved?.drafts ?? new Map<string | undefined, string>());
+  const [temporary, setTemporary] = createSignal(!!connection && !props.local && !props.store);
+  let writing: Promise<boolean> | undefined;
+  createEffect(() => {
+    writing = props.store?.save(snapshot(selected(), profile(), workspace(), drafts(), attempts(), checks()));
+    void writing?.then(ok => { if (!ok) setTemporary(true); });
+  });
   const draft = () => drafts().get(selected()) ?? "";
   const pending = createMemo(() => live?.pending().filter(p => p.sessionId === selected()) ?? []);
   const rows = createMemo<Row[]>(() => live ? live.sessions().map(session => ({
@@ -53,7 +75,7 @@ function Workspace(props: { connection?: Connection; local?: boolean; change: ()
   const status = () => current()?.status ?? "idle";
   const waiting = () => status() === "awaiting_interrupt" || !!pending().length;
   const readOnly = () => ["closed", "error"].includes(status()) || !!(live && selected() && !current());
-  const canSend = () => draft().trim() && !busy() && !uncertain() && !working(status()) &&
+  const canSend = () => draft().trim() && !busy() && !uncertain() && !check() && !working(status()) &&
     !waiting() && !readOnly() && !live?.loading() && !live?.problem() && (!connection || !!selected() || !!profile());
 
   function groupOf(row: Row) {
@@ -131,7 +153,7 @@ function Workspace(props: { connection?: Connection; local?: boolean; change: ()
   }
 
   async function send(resume?: ResumeEntry[], retry?: Attempt) {
-    if (busy() || retry !== uncertain() || (!resume && !retry && !canSend())) return;
+    if (busy() || check() || retry !== uncertain() || (!resume && !retry && !canSend())) return;
     const source = retry ? retry.source : selected();
     const text = retry ? retry.text : draft().trim();
     setFollowing(true);
@@ -141,6 +163,9 @@ function Workspace(props: { connection?: Connection; local?: boolean; change: ()
     let attempt = retry;
     try {
       attempt ??= { source, text, turn: await live.prepare(source, text, profile(), workspace(), resume) };
+      // Persist the delivery check before the server can accept the request.
+      setAttempts(new Map(attempts()).set(source, attempt));
+      await writing;
       const id = await live.submit(attempt.turn);
       if (!attempt.turn.resume && drafts().get(source)?.trim() === text) {
         setDrafts(previous => { const next = new Map(previous); next.delete(source); return next; });
@@ -150,10 +175,7 @@ function Workspace(props: { connection?: Connection; local?: boolean; change: ()
       setFilter("");
       input.focus();
     } catch (e) {
-      if (attempt && (!(e instanceof ApiError) || e.status >= 500)) {
-        const lost = attempt;
-        setAttempts(old => new Map(old).set(source, lost));
-      } else {
+      if (!attempt || (e instanceof ApiError && e.status < 500)) {
         forgetAttempt(source);
         setError(errorText(e));
         if (e instanceof ApiError && [409, 410, 422].includes(e.status)) live.retry();
@@ -245,7 +267,16 @@ function Workspace(props: { connection?: Connection; local?: boolean; change: ()
           <Show when={live?.problem()}>{text => <p role="alert">{text()}</p>}</Show>
           <Show when={live && selected() && !current()}><p role="alert">This session is no longer available.</p></Show>
           <Show when={error()}><p role="alert">{error()}</p></Show>
-          <Show when={uncertain()}>{attempt =>
+          <Show when={temporary()}><small>Drafts are only available in this window.</small></Show>
+          <Show when={check()}>{request =>
+            <>
+              <p role="alert">Delivery was uncertain. Check session {request().threadId} before sending again.</p>
+              <button onClick={() => setChecks(old => { const next = new Map(old); next.delete(selected()); return next; })}>
+                I’ve checked
+              </button>
+            </>
+          }</Show>
+          <Show when={!busy() && uncertain()}>{attempt =>
             <>
               <p role="alert">Delivery is uncertain. Retry the original request to check without duplicating work.</p>
               <details><summary>Original {attempt().turn.resume ? "decision" : "message"}</summary>
@@ -261,7 +292,7 @@ function Workspace(props: { connection?: Connection; local?: boolean; change: ()
             {(_key) => {
               // Keep the displayed controls and their answers together across identical fleet refreshes.
               const snapshot = pending();
-              return <Decisions items={snapshot} busy={busy() || !!uncertain() || !!live?.problem()} onAnswer={entries => send(entries)} />;
+              return <Decisions items={snapshot} busy={busy() || !!uncertain() || !!check() || !!live?.problem()} onAnswer={entries => send(entries)} />;
             }}
           </Show>
           <Show when={connection && !selected()}>
@@ -328,8 +359,8 @@ function App() {
       const pair = await invoke<[number, string] | null>("take_preview");
       if (!pair) throw Error();
       const session = await connect("http://127.0.0.1:" + pair[0], pair[1], AbortSignal.timeout(15000));
-      setConnection(session);
       setLocal(true);
+      setConnection(session);
     } catch { setFailed(true); }
     finally { setPairing(false); }
   });
