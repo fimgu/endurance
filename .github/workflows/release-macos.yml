@@ -1,0 +1,70 @@
+name: Prepare signed Mac release
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Stable version (major.minor.patch)
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency: endurance-macos-release
+
+jobs:
+  package:
+    if: github.ref == 'refs/heads/main'
+    runs-on: macos-latest
+    environment: release
+    permissions:
+      contents: write
+    env:
+      RELEASE_VERSION: ${{ inputs.version }}
+    steps:
+      - uses: actions/checkout@main
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@main
+        with:
+          node-version: lts/*
+          check-latest: true
+      - name: Validate release settings
+        env:
+          UPDATER_PUBLIC_KEY: ${{ vars.UPDATER_PUBLIC_KEY }}
+          APPLE_SIGNING_IDENTITY: ${{ vars.APPLE_SIGNING_IDENTITY }}
+        run: node scripts/release.mjs config "$RUNNER_TEMP"
+      - run: rustup update stable && rustup target add aarch64-apple-darwin x86_64-apple-darwin
+      - run: npm ci
+      - name: Sign and notarize the universal application and installer
+        env:
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: |
+          set -eu
+          : "${APPLE_CERTIFICATE:?}" "${APPLE_CERTIFICATE_PASSWORD:?}" "${APPLE_ID:?}" "${APPLE_PASSWORD:?}" "${APPLE_TEAM_ID:?}"
+          : "${TAURI_SIGNING_PRIVATE_KEY:?}" "${TAURI_SIGNING_PRIVATE_KEY_PASSWORD:?}"
+          npm run tauri -- build --ci --target universal-apple-darwin --bundles app,dmg --config "$RUNNER_TEMP/release.json"
+          cd src-tauri/target/universal-apple-darwin/release/bundle
+          lipo -verify_arch arm64 x86_64 macos/Endurance.app/Contents/MacOS/endurance
+          codesign --verify --deep --strict macos/Endurance.app
+          xcrun stapler validate macos/Endurance.app
+          mv dmg/*.dmg Endurance.dmg
+          xcrun notarytool submit Endurance.dmg --wait --apple-id "$APPLE_ID" --password "$APPLE_PASSWORD" --team-id "$APPLE_TEAM_ID"
+          xcrun stapler staple Endurance.dmg
+          xcrun stapler validate Endurance.dmg
+      - name: Prepare draft and signed updater assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          bundle=src-tauri/target/universal-apple-darwin/release/bundle
+          node scripts/release.mjs manifest "$bundle/macos"
+          gh release create "v$RELEASE_VERSION" --draft --target "$GITHUB_SHA" --title "Endurance $RELEASE_VERSION" --generate-notes \
+            "$bundle/Endurance.dmg" "$bundle/macos/Endurance.app.tar.gz" "$bundle/macos/Endurance.app.tar.gz.sig" "$bundle/macos/latest.json"
