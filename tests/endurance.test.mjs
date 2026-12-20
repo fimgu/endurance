@@ -7,7 +7,7 @@ import { preview } from "vite";
 test("Endurance works offline and keeps messages in their own session", async t => {
   const server = await preview({
     configFile: false,
-    root: fileURLToPath(new URL("../../endurance/", import.meta.url)),
+    root: fileURLToPath(new URL("../", import.meta.url)),
     preview: { host: "127.0.0.1", port: 0 },
   });
   t.after(() => server.close());
