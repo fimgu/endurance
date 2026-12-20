@@ -27,5 +27,8 @@
     "marked": "^18.2.1",
     "solid-js": "^1.9.19"
   },
-  "private": "true"
+  "private": "true",
+  "workspaces": [
+    "endurance"
+  ]
 }
