@@ -6,6 +6,7 @@ import { samples } from "./fixtures";
 import { ApiError } from "./tars/client";
 import { connect, createLive, errorText, working, type Connection } from "./tars/live";
 import { Connect } from "./Connect";
+import { Settings, applyTheme, sendShortcut } from "./Settings";
 import { Decisions } from "./Decisions";
 import { Inspector } from "./Inspector";
 import { Transcript, type Message } from "./Transcript";
@@ -23,6 +24,7 @@ function Workspace(props: { connection?: Connection; local?: boolean; change: ()
   );
   const live = connection && createLive(connection, selected);
   const [filter, setFilter] = createSignal("");
+  const [settings, showSettings] = createSignal(false);
   const [inspecting, inspect] = createSignal(false);
   const [busy, setBusy] = createSignal(false);
   const [error, setError] = createSignal("");
@@ -31,7 +33,9 @@ function Workspace(props: { connection?: Connection; local?: boolean; change: ()
   function forgetAttempt(id?: string) {
     setAttempts(old => { const next = new Map(old); next.delete(id); return next; });
   }
-  const [profile, setProfile] = createSignal(connection?.profiles.find(p => p.runnable)?.name ?? "");
+  const runnable = connection?.profiles.filter(p => p.runnable);
+  const [profile, setProfile] = createSignal((runnable?.find(p => p.name === "default") ?? runnable?.[0])?.name ?? "");
+  const profileInfo = () => connection?.profiles.find(p => p.name === profile());
   const [workspace, setWorkspace] = createSignal("");
   const [drafts, setDrafts] = createSignal(new Map<string | undefined, string>());
   const draft = () => drafts().get(selected()) ?? "";
@@ -57,22 +61,40 @@ function Workspace(props: { connection?: Connection; local?: boolean; change: ()
   let input!: HTMLTextAreaElement;
   let scroll!: HTMLDivElement;
   let search!: HTMLInputElement;
-  let follow = true;
+  const [following, setFollowing] = createSignal(true);
   const positions = new Map<string, number>();
+  let restore: number | undefined;
+  function latest() {
+    setFollowing(true);
+    scroll.scrollTop = scroll.scrollHeight;
+  }
   createEffect(() => {
     messages();
-    if (follow) queueMicrotask(() => { if (follow) scroll.scrollTop = scroll.scrollHeight; });
+    const id = selected();
+    if (live?.loading()) return;
+    queueMicrotask(() => {
+      if (id !== selected() || live?.loading()) return;
+      if (restore !== undefined) {
+        scroll.scrollTop = restore;
+        restore = undefined;
+      } else if (following()) latest();
+    });
   });
 
   function openSession(id?: string) {
     if (busy()) return;
-    if (selected()) positions.set(selected()!, scroll.scrollTop);
+    if (id === selected()) { setFilter(""); input.focus(); return; }
+    const before = selected();
+    if (before && !live?.loading()) {
+      if (following()) positions.delete(before);
+      else positions.set(before, scroll.scrollTop);
+    }
     inspect(false);
     setFilter("");
     setError("");
-    follow = !id || !positions.has(id);
+    restore = id ? positions.get(id) : undefined;
+    setFollowing(restore === undefined);
     select(id);
-    if (!follow && id) queueMicrotask(() => { scroll.scrollTop = positions.get(id) ?? 0; });
     input.focus();
   }
 
@@ -82,6 +104,7 @@ function Workspace(props: { connection?: Connection; local?: boolean; change: ()
     if (event.key === "n") { event.preventDefault(); openSession(); }
   }
   onMount(() => {
+    if (!selected()) input.focus();
     document.addEventListener("keydown", shortcuts);
     onCleanup(() => document.removeEventListener("keydown", shortcuts));
   });
@@ -107,7 +130,7 @@ function Workspace(props: { connection?: Connection; local?: boolean; change: ()
     if (busy() || retry !== uncertain() || (!resume && !retry && !canSend())) return;
     const source = retry ? retry.source : selected();
     const text = retry ? retry.text : draft().trim();
-    follow = true;
+    setFollowing(true);
     if (!live) return preview(text);
     setError("");
     setBusy(true);
@@ -171,9 +194,17 @@ function Workspace(props: { connection?: Connection; local?: boolean; change: ()
           }}</For>
         </nav>
         <small class="endpoint">{props.local ? "On-device model · Text only" : connection ? connection.client.base : "Offline preview"}</small>
-        <button class="account" onClick={props.change}>{connection ? "Disconnect" : "Connect to TARS"}</button>
+        <div class="rail-actions">
+          <button class="account" onClick={props.change}>{connection ? "Disconnect" : "Connect to TARS"}</button>
+          <button aria-label="Settings" title="Settings" onClick={() => showSettings(true)}>
+            <svg width="17" height="17" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
+              <path d="M1 6h4m5 0h9M1 14h9m5 0h4" /><circle cx="7.5" cy="6" r="2.5"/><circle cx="12.5" cy="14" r="2.5"/>
+            </svg>
+          </button>
+        </div>
       </aside>
       <main>
+        <Show when={settings()}><Settings close={() => showSettings(false)} /></Show>
         <header>
           <h1>{current()?.title ?? "New session"}</h1>
           <span>{current()?.profile ?? (profile() || "General")}</span>
@@ -193,7 +224,9 @@ function Workspace(props: { connection?: Connection; local?: boolean; change: ()
           </Show>
         </header>
         <div class="scroll" ref={scroll} onScroll={() => {
-          follow = scroll.scrollHeight - scroll.clientHeight - scroll.scrollTop < 48;
+          if (restore === undefined && !live?.loading()) {
+            setFollowing(scroll.scrollHeight - scroll.clientHeight - scroll.scrollTop < 48);
+          }
         }}>
           <div class="thread">
             <Show when={selected()} fallback={<h2>What would you like to work on?</h2>}>
@@ -203,6 +236,7 @@ function Workspace(props: { connection?: Connection; local?: boolean; change: ()
             </Show>
           </div>
         </div>
+        <Show when={!following() && !live?.loading()}><button class="latest" onClick={latest}>Jump to latest ↓</button></Show>
         <footer>
           <Show when={live?.problem()}>{text => <p role="alert">{text()}</p>}</Show>
           <Show when={error()}><p role="alert">{error()}</p></Show>
@@ -226,7 +260,7 @@ function Workspace(props: { connection?: Connection; local?: boolean; change: ()
             <div class="choices">
               <select disabled={busy() || !!uncertain()} aria-label="Profile" value={profile()} onChange={e => setProfile(e.currentTarget.value)}>
                 <For each={connection!.profiles}>{p =>
-                  <option value={p.name} disabled={!p.runnable}>{p.name}{p.runnable ? "" : " · unavailable"}</option>
+                  <option value={p.name} title={p.description} disabled={!p.runnable}>{p.name}{p.runnable ? "" : " · unavailable"}</option>
                 }</For>
               </select>
               <Show when={connection!.capabilities.workspaces}>
@@ -237,12 +271,16 @@ function Workspace(props: { connection?: Connection; local?: boolean; change: ()
               </Show>
             </div>
             <Show when={!profile()}><p role="alert">No runnable profiles available.</p></Show>
+            <For each={connection!.profiles.filter(p => !p.runnable && p.problems?.length)}>{p =>
+              <details><summary>{p.name} is unavailable</summary>{p.problems?.join(" · ")}</details>
+            }</For>
+            <For each={profileInfo()?.warnings}>{text => <p role="alert">{text}</p>}</For>
           </Show>
           <form class="composer" onSubmit={event => { event.preventDefault(); void send(); }}>
             <textarea ref={input} rows="2" placeholder={readOnly() ? "Read-only session" : "Write a message…"} aria-label="Message"
               readOnly={readOnly()} value={draft()} onInput={event => edit(event.currentTarget.value)}
               onKeyDown={event => {
-                if (event.key === "Enter" && !event.shiftKey && !event.isComposing) {
+                if (sendShortcut(event)) {
                   event.preventDefault();
                   void send();
                 }
@@ -269,6 +307,7 @@ function Workspace(props: { connection?: Connection; local?: boolean; change: ()
 }
 
 function App() {
+  applyTheme();
   const [connection, setConnection] = createSignal<Connection>();
   const [connecting, setConnecting] = createSignal(false);
   const [pairing, setPairing] = createSignal("__ENDURANCE_PREVIEW__" in window);

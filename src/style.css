@@ -12,18 +12,17 @@
   color: var(--ink);
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --canvas: #1d1e1c;
-    --rail: #171816;
-    --ink: #f4f3ec;
-    --subtle: #afafa7;
-    --line: #373835;
-    --selected: #2e302c;
-    --accent: #ff955d;
-  }
+:root[data-theme=light] { color-scheme: light }
+:root[data-theme=dark] { color-scheme: dark }
+:root[data-theme=dark] {
+  --canvas: #1d1e1c;
+  --rail: #171816;
+  --ink: #f4f3ec;
+  --subtle: #afafa7;
+  --line: #373835;
+  --selected: #2e302c;
+  --accent: #ff955d;
 }
-
 * { box-sizing: border-box }
 body, h1, h2, p { margin: 0 }
 button, textarea { font: inherit; color: inherit; border: 0; background: none }
@@ -108,3 +107,9 @@ footer [role=status] { overflow-wrap: anywhere }
 }
 .pairing { grid-column: 1 / -1; display: grid; place-content: center; gap: 16px; color: var(--subtle) }
 .pairing button { color: var(--accent) }
+
+.rail-actions { display: flex; margin-top: 5px }
+.rail-actions button { width: auto; margin: 0; padding-inline: 8px; font-size: 13px }
+.rail-actions .account { flex: 1 }
+.latest { align-self: center; padding: 6px 12px; background: var(--rail); border: 1px solid var(--line); font-size: 13px }
+header > span { max-width: 32%; overflow: hidden; white-space: nowrap; text-overflow: ellipsis }
