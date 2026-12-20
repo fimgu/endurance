@@ -1,0 +1,8 @@
+{
+  "identifier": "keychain",
+  "description": "Allow only the local main webview to manage saved TARS credentials on macOS.",
+  "platforms": ["macOS"],
+  "local": true,
+  "webviews": ["main"],
+  "permissions": ["manage-tars-token"]
+}

@@ -1,0 +1,4 @@
+[[permission]]
+identifier = "manage-tars-token"
+description = "Manage the bearer token for a TARS endpoint in the Endurance Keychain service."
+commands.allow = ["save_token", "load_token", "delete_token"]
