@@ -42,13 +42,31 @@ export function history(messages: AgUiMessage[]) {
   return messages.filter(m => m.role !== "activity");
 }
 
+// Limit the SSE handshake, never the lifetime of a quiet event stream.
+async function withDeadline<T>(signal: AbortSignal, read: (timed: AbortSignal) => Promise<T>) {
+  const deadline = new AbortController();
+  const timed = AbortSignal.any([signal, deadline.signal]);
+  const timer = setTimeout(() => deadline.abort(Error("TARS request timed out.")), 20000);
+  try {
+    return await read(timed);
+  } catch (error) {
+    // Body reads may replace the timeout reason with a generic AbortError.
+    timed.throwIfAborted();
+    throw error;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 export function createClient(address: string, token: string) {
   const base = endpoint(address);
   if (!token.trim()) throw Error("Enter a bearer token.");
   const authorization = "Bearer " + token.trim();
+  const unauthorized = new AbortController();
 
   async function request(path: string, signal: AbortSignal, body?: object, key?: string, stream = false, binary = false) {
     if (!path.startsWith("/") || new URL(base + path).origin !== new URL(base).origin) throw Error("Invalid API path.");
+    unauthorized.signal.throwIfAborted();
     const response = await fetch(base + path, {
       method: body ? "POST" : "GET", signal, redirect: "error", credentials: "omit", cache: "no-store",
       headers: {
@@ -59,7 +77,9 @@ export function createClient(address: string, token: string) {
       },
       body: body && JSON.stringify(body),
     });
+    signal.throwIfAborted();
     if (!response.ok) {
+      if (response.status === 401) unauthorized.abort();
       const problem = (await response.json().catch(() => null))?.error;
       const fallback = "TARS returned HTTP " + response.status;
       throw new ApiError(response.status, problem?.code, typeof problem?.message === "string" ? problem.message : fallback);
@@ -72,7 +92,7 @@ export function createClient(address: string, token: string) {
   }
 
   async function json<T>(path: string, signal: AbortSignal, body?: object, key?: string): Promise<T> {
-    return (await request(path, signal, body, key)).json();
+    return withDeadline(signal, async timed => (await request(path, timed, body, key)).json());
   }
 
   async function session(id: string, signal: AbortSignal, close = false) {
@@ -106,7 +126,8 @@ export function createClient(address: string, token: string) {
     path: string, after: number, signal: AbortSignal, apply: (event: T, seq: number) => void, ready?: () => void,
   ) {
     if (!Number.isSafeInteger(after) || after < 0) throw Error("Invalid stream cursor.");
-    const response = await request(path + "?afterSeq=" + after, signal, undefined, undefined, true);
+    const response = await withDeadline(signal, timed =>
+      request(path + "?afterSeq=" + after, timed, undefined, undefined, true));
     if (!response.body) throw Error("Missing event stream.");
     const reader = response.body.getReader();
     ready?.();
@@ -136,8 +157,9 @@ export function createClient(address: string, token: string) {
   }
 
   return {
-    base, json,
-    download: (path: string, signal: AbortSignal) => request(path, signal, undefined, undefined, false, true),
+    base, json, unauthorized: unauthorized.signal,
+    download: (path: string, signal: AbortSignal) =>
+      withDeadline(signal, timed => request(path, timed, undefined, undefined, false, true)),
     interrupts: (signal: AbortSignal) => pages<PendingInterruptList>("/interrupts", signal),
     close: (id: string, signal: AbortSignal) => session(id, signal, true),
     async discover(signal: AbortSignal) {

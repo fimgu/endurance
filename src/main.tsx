@@ -317,11 +317,32 @@ function Workspace(props: { connection?: Connection; local?: boolean; change: ()
 function App() {
   applyTheme();
   const [connection, setConnection] = createSignal<Connection>();
-  const [connecting, setConnecting] = createSignal(false);
+  const [connecting, setConnecting] = createSignal<{ expiredServer?: string }>();
   const [examples, setExamples] = createSignal(!isTauri());
   const [pairing, setPairing] = createSignal("__ENDURANCE_PREVIEW__" in window);
   const [local, setLocal] = createSignal(false);
   const [failed, setFailed] = createSignal(false);
+
+  function disconnect() {
+    setLocal(false);
+    setExamples(!isTauri());
+    setConnection(undefined);
+  }
+
+  createEffect(() => {
+    const client = connection()?.client;
+    if (!client) return;
+    const expired = () => {
+      const paired = local();
+      // A replacement token may belong to another account. Dispose the entire workspace.
+      disconnect();
+      if (paired) setFailed(true);
+      else setConnecting({ expiredServer: client.base });
+    };
+    client.unauthorized.addEventListener("abort", expired);
+    onCleanup(() => client.unauthorized.removeEventListener("abort", expired));
+  });
+
   onMount(async () => {
     if (!pairing()) return;
     try {
@@ -348,23 +369,19 @@ function App() {
               <img src={mark} width="58" alt="" />
               <h1>Endurance</h1>
               <p>Connect to your TARS server to start a session or pick up where you left off.</p>
-              <button class="connect" onClick={() => setConnecting(true)}>Connect to TARS</button>
+              <button class="connect" onClick={() => setConnecting({})}>Connect to TARS</button>
               <button onClick={() => setExamples(true)}>Explore offline</button>
             </div>
           }>
-            <Workspace change={() => setConnecting(true)} />
+            <Workspace change={() => setConnecting({})} />
           </Show>
         }>
-          {session => <Workspace connection={session} local={local()} change={() => {
-            setLocal(false);
-            setExamples(!isTauri());
-            setConnection(undefined);
-          }} />}
+          {session => <Workspace connection={session} local={local()} change={disconnect} />}
         </Show>
       </Show>
       <Show when={connecting()}>
-        <Connect onCancel={() => setConnecting(false)} onConnect={session => {
-          setConnecting(false);
+        <Connect expiredServer={connecting()?.expiredServer} onCancel={() => setConnecting(undefined)} onConnect={session => {
+          setConnecting(undefined);
           setConnection(session);
         }} />
       </Show>
