@@ -260,3 +260,52 @@ test("late failures, transcripts and drafts stay with their own session", async 
   assert.equal(await page.$eval("textarea", el => el.value), "second draft");
   assert.doesNotMatch(await page.$eval("main", el => el.innerText), /partial answer|could not finish/);
 });
+
+test("inspect a multi-file patch on demand and keep downloads available", async t => {
+  const connect = await setup(t);
+  const page = await connect();
+  await send(page, "review");
+  await reply(page, "Fixture reply: review");
+  const patch = [
+    "--- a/start", "+++ b/start", "@@ -1 +1 @@", "-old", "+<img src=x>",
+    "--- /dev/null", "+++ b/next", "@@ -0,0 +1 @@", "+hello",
+  ].join("\n");
+  const downloads = [];
+  await page.setRequestInterception(true);
+  page.on("request", request => {
+    const url = new URL(request.url());
+    if (request.method() !== "GET" || !url.pathname.includes("/artifacts")) return request.continue();
+    const headers = { "Access-Control-Allow-Origin": new URL(page.url()).origin };
+    if (url.pathname.endsWith("/artifacts")) {
+      const sessionId = url.pathname.split("/")[3];
+      const items = ["work.diff", "broken.patch", "big.patch", "notes.txt"].map(name => ({
+        sessionId, artifactId: name, name, mimeType: "text/plain", sizeBytes: name === "big.patch" ? 1e7 : patch.length,
+        createdAt: new Date().toISOString(), downloadUrl: url.pathname + "/" + name,
+      }));
+      return request.respond({ contentType: "application/json", headers, body: JSON.stringify({ items }) });
+    }
+    downloads.push(url.pathname.split("/").at(-1));
+    return request.respond({ contentType: "text/plain", headers, body: downloads.at(-1) === "work.diff" ? patch : "invalid" });
+  });
+  await click(page, "Details");
+  await page.waitForSelector(button("Download notes.txt"));
+  assert.equal(await page.$(button("View changes in notes.txt")), null);
+  assert.deepEqual(downloads, []);
+  await click(page, "View changes in work.diff");
+  await page.waitForSelector(".diff .addition");
+  assert.equal(await page.$(".diff img"), null);
+  assert.equal(await page.$eval(".diff .addition code", node => node.textContent), "+<img src=x>");
+  const selector = 'select[aria-label="Changed file"]';
+  const options = await page.$$eval(selector + " option", nodes => nodes.map(node => node.value));
+  assert.deepEqual(options, ["start (+1 −1)", "next (new) (+1 −0)"]);
+  await page.select(selector, options[1]);
+  assert.equal(await page.$eval(".diff .addition code", node => node.textContent), "+hello");
+  await click(page, "View changes in broken.patch");
+  await page.waitForSelector(".inspector [role=alert]");
+  assert.equal(await page.$(".diff"), null);
+  assert.match(await page.$eval(".inspector [role=alert]", node => node.textContent), /incomplete/);
+  await click(page, "View changes in big.patch");
+  await page.waitForFunction(() => document.querySelector(".inspector [role=alert]")?.textContent.includes("too large"));
+  assert.deepEqual(downloads, ["work.diff", "broken.patch"]);
+  assert.ok(await page.$(button("Download big.patch")));
+});

@@ -1,6 +1,8 @@
 import { createEffect, createSignal, For, onCleanup, onMount, Show } from "solid-js";
 import { createStore, reconcile } from "solid-js/store";
 import type { Artifact, CapabilitiesResponse, LiveView, LiveViewList, Run, SessionTreeNode } from "../contracts/tars";
+import { Changes } from "./Changes";
+import { isPatch } from "./diff";
 import type { Client } from "./tars/client";
 import { artifactBlob, canWatch, listAll, observe, segment } from "./tars/inspection";
 import "@xterm/xterm/css/xterm.css";
@@ -31,6 +33,7 @@ function Panel(props: Props) {
   const [runs, setRuns] = createStore<Run[]>([]);
   const [tree, setTree] = createSignal<SessionTreeNode>();
   const [files, setFiles] = createStore<Artifact[]>([]);
+  const [preview, setPreview] = createSignal<Artifact>();
   const [views, setViews] = createSignal<LiveView[]>([]);
   const [active, setActive] = createSignal<LiveView>();
   const [revision, refresh] = createSignal(0);
@@ -113,7 +116,19 @@ function Panel(props: Props) {
         <Show when={files.length}>
           <section>
             <h3>Artifacts</h3>
-            <For each={files}>{file => <Download file={file} client={props.client} />}</For>
+            <For each={files}>{file =>
+              <div>
+                <Download file={file} client={props.client} />
+                <Show when={isPatch(file)}>
+                  <button aria-expanded={preview() === file}
+                    aria-label={(preview() === file ? "Hide" : "View") + " changes in " + file.name}
+                    onClick={() => setPreview(current => current === file ? undefined : file)}>
+                    {preview() === file ? "Hide changes" : "View changes"}
+                  </button>
+                  <Show when={preview() === file}><Changes client={props.client} file={file} /></Show>
+                </Show>
+              </div>
+            }</For>
           </section>
         </Show>
         <section>
@@ -169,10 +184,10 @@ function Download(props: { file: Artifact; client: Client }) {
     }
   }
   return (
-    <div>
+    <>
       <button onClick={save} disabled={state() === "Preparing…"}>Download {props.file.name}</button>
       <small role="status">{state() || props.file.sizeBytes.toLocaleString() + " bytes"}</small>
-    </div>
+    </>
   );
 }
 

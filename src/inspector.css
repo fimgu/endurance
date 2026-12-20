@@ -28,3 +28,22 @@
 .inspector-agent { margin: 6px 0 0 12px; padding-left: 6px; border-left: 1px solid var(--line) }
 .inspector-media { height: min(50vh, 420px); margin: 10px 0; overflow: auto; background: black }
 .inspector-media .xterm { width: max-content }
+
+.changes { margin: 10px 0 16px }
+.changes label { display: flex; align-items: center; gap: 10px; font-size: 13px }
+.changes select { flex: 1; font-family: monospace }
+.diff {
+  max-height: min(45vh, 480px);
+  overflow: auto;
+  margin-top: 8px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  font: 13px/1.6 monospace;
+}
+.diff:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px }
+.diff > div { display: grid; grid-template-columns: 5ch 5ch 1fr; gap: 1ch; padding-right: 1ch }
+.diff span { color: var(--subtle); user-select: none; text-align: right }
+.diff code { white-space: pre-wrap; tab-size: 4 }
+.diff .hunk { background: var(--rail); color: var(--subtle) }
+.diff .addition { background: color-mix(in srgb, #39b76b 16%, var(--canvas)) }
+.diff .deletion { background: color-mix(in srgb, #ed5252 14%, var(--canvas)) }
