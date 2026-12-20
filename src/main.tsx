@@ -13,6 +13,7 @@ import { Sessions } from "./Sessions";
 import { Transcript, type Message } from "./Transcript";
 import mark from "../mark.svg";
 import "./style.css";
+import { browseSessions, KeyboardHelp, Shortcut } from "./Keyboard";
 
 type Row = { id: string; title: string; profile: string; status: SessionStatus };
 type Attempt = { source?: string; text: string; turn: RunAgentRequest };
@@ -66,6 +67,7 @@ function Workspace(props: { connection?: Connection; local?: boolean; change: ()
   let input!: HTMLTextAreaElement;
   let scroll!: HTMLDivElement;
   let search!: HTMLInputElement;
+  let keyboardHelp!: HTMLDialogElement;
   const [following, setFollowing] = createSignal(true);
   const positions = new Map<string, number>();
   let restore: number | undefined;
@@ -104,9 +106,27 @@ function Workspace(props: { connection?: Connection; local?: boolean; change: ()
   }
 
   function shortcuts(event: KeyboardEvent) {
-    if (!(event.metaKey || event.ctrlKey) || document.querySelector("dialog[open]")) return;
-    if (event.key === "k") { event.preventDefault(); search.focus(); search.select(); }
-    if (event.key === "n") { event.preventDefault(); openSession(); }
+    if (event.defaultPrevented || event.isComposing || event.altKey || document.querySelector("dialog[open]")) return;
+    if (event.shiftKey && event.key !== "/") return;
+    if (event.metaKey || event.ctrlKey) {
+      const key = event.key.toLowerCase();
+      if (key === "k") { event.preventDefault(); search.focus(); search.select(); }
+      if (key === "n") { event.preventDefault(); openSession(); }
+      if (key === "/") { event.preventDefault(); keyboardHelp.showModal(); }
+      return;
+    }
+    if (event.key === "Escape" && !event.repeat) {
+      if (event.target === input) {
+        event.preventDefault();
+        (document.querySelector<HTMLButtonElement>("nav button[aria-current]:enabled") ?? search).focus();
+      } else if (event.target instanceof Element && event.target.closest("aside")) {
+        event.preventDefault();
+        setFilter("");
+        input.focus();
+      }
+      return;
+    }
+    browseSessions(event, search);
   }
   onMount(() => {
     if (!selected()) input.focus();
@@ -178,13 +198,25 @@ function Workspace(props: { connection?: Connection; local?: boolean; change: ()
     <>
       <aside>
         <div class="brand"><img src={mark} alt="" width="26" />Endurance</div>
-        <button class="new" disabled={busy()} onClick={() => openSession()}><span aria-hidden="true">+</span>New session</button>
-        <input ref={search} type="search" class="search" aria-label="Search sessions" placeholder="Search sessions"
-          value={filter()} onInput={e => setFilter(e.currentTarget.value)} />
+        <button class="new" aria-keyshortcuts="Meta+N Control+N" disabled={busy()} onClick={() => openSession()}>
+          <span aria-hidden="true">+</span>New session<Shortcut keyName="N" />
+        </button>
+        <div class="session-search">
+          <input ref={search} type="search" class="search" aria-label="Search sessions" placeholder="Search sessions"
+            aria-keyshortcuts="Meta+K Control+K" value={filter()} onInput={e => setFilter(e.currentTarget.value)} />
+          <Shortcut keyName="K" />
+        </div>
         <Sessions rows={rows()} selected={selected()} filter={filter()} busy={busy()} open={openSession} />
         <small class="endpoint">{props.local ? "On-device model · Text only" : connection ? connection.client.base : "Offline preview"}</small>
         <div class="rail-actions">
           <button class="account" onClick={props.change}>{connection ? "Disconnect" : "Connect to TARS"}</button>
+          <button aria-label="Keyboard shortcuts" title="Keyboard shortcuts" aria-keyshortcuts="Meta+/ Control+/"
+            onClick={() => keyboardHelp.showModal()}>
+            <svg width="17" height="17" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
+              <rect x="1" y="4" width="18" height="12" rx="2" />
+              <path d="M4 7h1m2 0h1m2 0h1m2 0h1m2 0h1M4 10h1m2 0h1m2 0h1m2 0h1m2 0h1M6 13h8" />
+            </svg>
+          </button>
           <button aria-label="Settings" title="Settings" onClick={() => showSettings(true)}>
             <svg width="17" height="17" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
               <path d="M1 6h4m5 0h9M1 14h9m5 0h4" /><circle cx="7.5" cy="6" r="2.5"/><circle cx="12.5" cy="14" r="2.5"/>
@@ -193,6 +225,7 @@ function Workspace(props: { connection?: Connection; local?: boolean; change: ()
         </div>
       </aside>
       <main>
+        <KeyboardHelp ref={dialog => { keyboardHelp = dialog; }} />
         <Show when={settings()}><Settings close={() => showSettings(false)} /></Show>
         <header>
           <h1>{current()?.title ?? "New session"}</h1>
@@ -212,7 +245,7 @@ function Workspace(props: { connection?: Connection; local?: boolean; change: ()
             </Show>
           </Show>
         </header>
-        <div class="scroll" ref={scroll} onScroll={() => {
+        <div class="scroll" role="region" aria-label="Conversation" tabIndex={0} ref={scroll} onScroll={() => {
           if (restore === undefined && !live?.loading()) {
             setFollowing(scroll.scrollHeight - scroll.clientHeight - scroll.scrollTop < 48);
           }
@@ -275,7 +308,8 @@ function Workspace(props: { connection?: Connection; local?: boolean; change: ()
               onKeyDown={event => {
                 if (sendShortcut(event)) {
                   event.preventDefault();
-                  void send();
+                  // Holding Enter while opening a result must never submit the restored draft.
+                  if (!event.repeat) void send();
                 }
               }} />
             <Show when={working(status()) && live?.current()?.activeRunId} fallback={
