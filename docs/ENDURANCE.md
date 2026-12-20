@@ -1,10 +1,10 @@
 # Endurance product and architecture specification
 
-**Draft for the Philium rebuild · 20 December 2026**
+**Product and architecture plan · 20 December 2026**
 
 Endurance is the desktop application for delegating work to agents running on a TARS cluster. A developer can start several tasks, see which ones need attention, inspect the work, watch a running application and return later from a fresh client. Closing the window or quitting Endurance leaves work running under TARS lifecycle policy.
 
-The [Philium specification](SPEC.md) describes the earlier local architecture. This document guides the rebuild. The milestones below are planned work. The TARS work is proposed for agreement with its maintainer.
+**Current state.** Milestone 1.1 makes the offline Endurance shell the only app at the repository root. The [README](../README.md) describes what runs today. The first cluster workflow below is the target for M4. TARS deliverables are proposals for agreement with its maintainer.
 
 ## First outcome
 
@@ -131,7 +131,8 @@ Both teams can start immediately using the same sample conversations and expecte
 
 | Milestone | Endurance work | TARS work | Evidence |
 | --- | --- | --- | --- |
-| M1 Foundation | Preserve Philium, create the rebuild branch, establish the shell, typography, controls and fixture mode | Confirm v1 examples, sample payloads, access and change process | Render a sample conversation without a cluster or HAL |
+| M1 Foundation | Establish the shell, typography, controls and fixture mode | Confirm v1 examples, sample payloads, access and change process | Render a sample conversation without a cluster |
+| M1.1 Cutover | Move the shell to the root, remove the old runtime and replace its tooling | No backend change required | Build and test a clean checkout with no sidecar or credentials |
 | M2 Communication | Generate types, implement transport and build the session list, transcript and composer | Expose discovery, session submission, history, streaming and cancellation with a deterministic agent | Switch between fixture and development servers without changing UI code |
 | M3 Real execution | Add workspace selection, tool details, error recovery and stop states | Run a real profile against a disposable sample workspace | Watch an edit, inspect the result and cancel a separate run |
 | M4 First release | Add attention handling, approvals, draft recovery and reconnect | Persist events and messages, enforce policy, expose fleet and interrupt recovery | Pass the first five acceptance checks below |
@@ -140,9 +141,9 @@ Both teams can start immediately using the same sample conversations and expecte
 | M7 Multiple platforms | Group views and test results by environment and revision | Add Windows and macOS workers and distribute one source snapshot | Test the same uncommitted edit on both systems and distinguish a platform failure |
 | M8 Daily use | Prioritize search, steering, uploads, accessibility, notifications and updates from real usage | Finalize retention, service reliability, quotas and recovery under load | Complete a working day across concurrent sessions, sleep and restart without losing decisions |
 
-### First change on each side
+### Next changes for M2
 
-**Endurance.** Keep the Philium baseline at `f68c105` and its data intact. Develop the new shell alongside it under `endurance/` with a separate application identity. Keep removal of the old build in a separate review. Bring over Markdown, code rendering, icons and keyboard behavior selectively. Replace the HAL event reducer, RPC store and screen router. Retire the HAL sidecar, provider gateway, local supervision, review tooling and native execution permissions from the new build. Preserve the repository's runtime discovery rules and extend stale-pin coverage to TypeScript as it is introduced.
+**Endurance.** Generate client types from the agreed contract, then connect a development adapter behind the existing conversation view. Keep the offline browser check independent of the cluster. When adding Markdown and code rendering, review the old components and their security tests at the local tag `philium-final` (commit `f68c105`). Preserve the behavior that treats untrusted content as text and keeps remote resources opt-in.
 
 **TARS.** Supply a development endpoint and a deterministic profile that streams a reply, requests approval and produces a result. Publish sample requests, ordered event frames and expected snapshots alongside the contract. Include an unavailable capability and a failure before execution starts. The first client integration can proceed while real workers are being built.
 
