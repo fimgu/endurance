@@ -55,6 +55,28 @@ test("fixture requires authorization and replays one canonical turn across both 
   assert.deepEqual((await stream(initial)), frames);
 });
 
+test("resource IDs round-trip through one level of URL escaping and never collide with user messages", async t => {
+  const { stream, json, request } = await setup(t);
+  let history = [];
+  for (const [runId, id] of [["r/1", "reply-r/1"], ["r%2F1", "tool-r%2F1"], ["r/1-1", "call-r/1-1"]]) {
+    const turn = input("hello", runId, history);
+    turn.messages.at(-1).id = id;
+    const events = await stream(turn);
+    const run = await json("/sessions/%74est/runs/" + encodeURIComponent(runId));
+    assert.equal(run.runId, runId);
+    const { messages } = await json("/sessions/test/messages");
+    assert.equal(new Set(messages.map(m => m.id)).size, messages.length);
+    assert.equal(messages.at(-4).id, id);
+    assert.equal(messages.at(-3).id, events.find(e => e.type === "TOOL_CALL_START").parentMessageId);
+    assert.equal(messages.at(-2).id, events.find(e => e.type === "TOOL_CALL_RESULT").messageId);
+    assert.equal(messages.at(-1).id, events.find(e => e.type === "TEXT_MESSAGE_START").messageId);
+    history = messages;
+  }
+  assert.equal((await request("/sessions/test/artifacts/%72eport-1")).status, 200);
+  await json("/sessions/test/runs/%ZZ", null, 422);
+  await json("/sessions/test/messages/extra", null, 404);
+});
+
 test("answering a pending approval from a second view produces only one artifact", async t => {
   const { stream, json } = await setup(t);
   await stream(input("approval"));
@@ -76,6 +98,9 @@ test("snapshot boundaries, cancel and permanent close honor active run identity"
   const turn = input("slow");
   await json("/sessions", turn);
   assert.deepEqual(await json("/sessions/test/messages"), { sessionId: "test", seq: 0, latestRunId: null, messages: [] });
+  await json("/sessions/test/close/nonexistent", {}, 404);
+  await json("/sessions/test/cancel/nonexistent", {}, 404);
+  assert.equal((await json("/sessions/test")).activeRunId, "r1");
   await json("/sessions/test/cancel", { runId: "wrong" }, 409);
   await json("/sessions/test/cancel", { runId: "r1" });
   assert.equal((await stream(turn)).at(-1).outcome.type, "cancelled");
@@ -83,7 +108,26 @@ test("snapshot boundaries, cancel and permanent close honor active run identity"
   assert.equal((await json("/sessions", input("other", "r2"), 409)).error.code, "SESSION_CLOSED");
 });
 
-test("text generator is isolated from fixture triggers and aborts on cancel", async t => {
+test("development model advertises text only and rejects unsupported capabilities", async t => {
+  const { json } = await setup(t, { async *generate() { yield "text"; } });
+  const { capabilities } = await json("/capabilities");
+  assert.deepEqual(capabilities, {
+    sessions: true, sessionTrees: false, hibernation: false, interrupts: false,
+    workspaces: false, artifacts: false, historyEditing: false, liveViews: [],
+  });
+  const [agent] = (await json("/profiles")).items;
+  assert.equal(agent.capabilities.transport.streaming, true);
+  assert.equal(agent.capabilities.tools.supported, false);
+  assert.equal(agent.capabilities.humanInTheLoop.supported, false);
+  await json("/sessions", { ...input("test"), tools: [{ name: "test" }] }, 501);
+  await json("/sessions", { ...input("test"), forwardedProps: { session: { workspace: { workspaceId: "sample" } } } }, 501);
+  await json("/sessions", input("test"));
+  for (const path of ["/workspaces", "/interrupts", "/sessions/test/artifacts", "/sessions/test/tree", "/sessions/test/views"]) {
+    assert.equal((await json(path, null, 501)).error.code, "CAPABILITY_UNSUPPORTED");
+  }
+});
+
+test("text generator is isolated from fixture triggers and aborts on cancel and close", async t => {
   let signal;
   const { json, stream } = await setup(t, {
     async *generate(messages, abort) {
@@ -106,6 +150,12 @@ test("text generator is isolated from fixture triggers and aborts on cancel", as
   const failed = await stream(input("error", "r3", (await json("/sessions/test/messages")).messages));
   assert.equal(failed.at(-1).type, "RUN_ERROR");
   assert.doesNotMatch(JSON.stringify(failed), /sensitive/);
+  await json("/sessions", input("wait", "r4", (await json("/sessions/test/messages")).messages));
+  assert.equal(signal.aborted, false);
+  assert.equal((await json("/sessions/test/close", {}, 200)).status, "closed");
+  assert.equal(signal.aborted, true);
+  assert.equal((await json("/sessions/test/runs/r4")).status, "cancelled");
+  assert.equal((await json("/sessions/test")).status, "closed");
 });
 
 test("SSE replays from a snapshot cursor and fleet changes carry independent watermarks", async t => {

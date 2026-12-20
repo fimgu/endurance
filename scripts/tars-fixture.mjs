@@ -69,7 +69,7 @@ function createThread(sessionId, options) {
     session: { sessionId, profile: profile.name, workspace: options.workspace ?? undefined, depth: 0,
       lifecycle, createdAt: now(), pendingInterruptCount: 0 },
     snapshot: { sessionId, latestRunId: null, seq: 0, messages: [] },
-    events: stream(), inputs: new Map(), runs: new Map(), files: new Map(),
+    events: stream(), inputs: new Map(), runs: new Map(), files: new Map(), messageIds: new Set(),
   };
 }
 
@@ -94,10 +94,18 @@ function runFixture(thread, input, fleet, delay, generate) {
   const added = input.messages.slice(snapshot.messages.length);
   const text = added.at(-1)?.content ?? "";
   const reply = input.resume?.[0];
-  const message = { id: "reply-" + runId, role: "assistant", content: "" };
+  // User IDs share a namespace with streamed messages, including activity and cancelled replies.
+  for (const item of added) thread.messageIds.add(item.id);
+  function messageId(base) {
+    let id = base;
+    for (let i = 1; thread.messageIds.has(id); i++) id = base + "-" + i;
+    thread.messageIds.add(id);
+    return id;
+  }
+  const message = { id: messageId("reply-" + runId), role: "assistant", content: "" };
   const toolCallId = "read-" + runId;
-  const tool = { id: "tool-" + runId, role: "tool", toolCallId, content: "Synthetic fixture README" };
-  const call = { id: "call-" + runId, role: "assistant", toolCalls: [
+  const tool = !generate && { id: messageId("tool-" + runId), role: "tool", toolCallId, content: "Synthetic fixture README" };
+  const call = !generate && { id: messageId("call-" + runId), role: "assistant", toolCalls: [
     { id: toolCallId, type: "function", function: { name: "read_file", arguments: '{"path":"README.md"}' } },
   ] };
 
@@ -134,7 +142,7 @@ function runFixture(thread, input, fleet, delay, generate) {
         const artifact = { ...ids, artifactId, name: "report.txt", mimeType: "text/plain", sizeBytes: data.length,
           createdAt: now(), downloadUrl: `/v1/sessions/${sessionId}/artifacts/${artifactId}` };
         files.set(artifactId, { artifact, data });
-        events.emit("ACTIVITY_SNAPSHOT", { messageId: artifactId, activityType: "artifact", content: artifact });
+        events.emit("ACTIVITY_SNAPSHOT", { messageId: messageId(artifactId), activityType: "artifact", content: artifact });
         fleet.emit("artifact.created", { ...ids, artifactId, name: artifact.name, mimeType: artifact.mimeType });
       }
     } else if (status === "cancelled") run.outcome = { type: "cancelled" };
@@ -199,7 +207,12 @@ export async function startFixture({ port = 0, origins = [], token = "demo", del
     ...capabilities, backend: "development",
     capabilities: { ...capabilities.capabilities, interrupts: false, workspaces: false, artifacts: false, sessionTrees: false },
   } : capabilities;
-  const agent = generate ? { ...profile, description: "Development model", capabilities: { transport: { streaming: true } } } : profile;
+  const agent = generate ? {
+    ...profile, description: "Development model", capabilities: {
+      transport: { streaming: true }, tools: { supported: false, clientProvided: false },
+      humanInTheLoop: { supported: false }, execution: { codeExecution: false },
+    },
+  } : profile;
   const fleet = stream(true);
   const threads = new Map();
   const keys = new Map();
@@ -207,11 +220,13 @@ export async function startFixture({ port = 0, origins = [], token = "demo", del
   function submit(req, res, input) {
     const { threadId, runId, messages, resume } = input;
     if (typeof threadId !== "string" || !/^[\w.-]{1,128}$/.test(threadId) || [".", ".."].includes(threadId) ||
-        typeof runId !== "string" || !runId || !Array.isArray(messages)) {
+        typeof runId !== "string" || !runId || !runId.isWellFormed() || [".", ".."].includes(runId) || !Array.isArray(messages)) {
       fail(422, "INVALID_INPUT", "Expected threadId, runId and messages.");
     }
     const options = input.forwardedProps?.session ?? {};
-    if (generate && options.workspace) fail(501, "CAPABILITY_UNSUPPORTED", "Workspaces are disabled.");
+    if (generate && (options.workspace != null || input.tools?.length || resume?.length)) {
+      fail(501, "CAPABILITY_UNSUPPORTED", "The development model supports text only.");
+    }
     const thread = threads.get(threadId) ?? createThread(threadId, options);
     const { session, runs, snapshot, pending } = thread;
     const key = req.headers["idempotency-key"];
@@ -237,7 +252,7 @@ export async function startFixture({ port = 0, origins = [], token = "demo", del
           fail(422, "INVALID_INPUT", "Answer the pending approval.");
         }
       } else if (resume?.length || messages.length !== snapshot.messages.length + 1 ||
-          snapshot.messages.some(m => m.id === messages.at(-1)?.id) ||
+          thread.messageIds.has(messages.at(-1)?.id) ||
           messages.at(-1)?.role !== "user" || typeof messages.at(-1).id !== "string" || typeof messages.at(-1).content !== "string") {
         fail(422, "INVALID_INPUT", "Expected a new user text message.");
       }
@@ -290,7 +305,11 @@ export async function startFixture({ port = 0, origins = [], token = "demo", del
       if (!body || typeof body !== "object") fail(422, "INVALID_INPUT", "Expected an object.");
       if (pathname === "/v1/sessions") return submit(req, res, body);
     }
-    const [, id, action = "", resource] = pathname.match(/^\/v1\/sessions\/([^/]+)(?:\/([^/]+)(?:\/([^/]+))?)?$/) ?? [];
+    // Split before decoding so escaped slashes stay inside one opaque run ID.
+    const parts = pathname.match(/^\/v1\/sessions\/([^/]+)(?:\/([^/]+)(?:\/([^/]+))?)?$/);
+    if (!parts) fail(404, "NOT_FOUND", "Unknown fixture path.");
+    const [id, action, resource] = parts.slice(1).map(part => part && decodeURIComponent(part));
+    if (resource && !["runs", "artifacts"].includes(action)) fail(404, "NOT_FOUND", "Unknown fixture path.");
     const thread = threads.get(id);
     if (!thread) fail(404, "NOT_FOUND", "Missing session.");
     const { session, events, runs, snapshot, files } = thread;
@@ -336,6 +355,7 @@ export async function startFixture({ port = 0, origins = [], token = "demo", del
 
   const server = createServer((req, res) => {
     handle(req, res).catch(error => {
+      if (error instanceof URIError) return json(res, { error: { code: "INVALID_INPUT", message: "Invalid URL encoding." } }, 422);
       if (error instanceof SyntaxError) return json(res, { error: { code: "INVALID_INPUT", message: "Invalid JSON." } }, 400);
       json(res, { error: { code: error.code ?? "INTERNAL_ERROR", message: error.message } }, error.status ?? 500);
     });
