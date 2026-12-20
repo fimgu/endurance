@@ -7,7 +7,9 @@
     "build": "tsc && vite build",
     "tauri": "tauri",
     "test": "npm run build && node --test tests/*.test.mjs",
-    "contract": "node scripts/generate-contract.mjs"
+    "contract": "node scripts/generate-contract.mjs",
+    "fixture": "node scripts/tars-fixture.mjs",
+    "model": "node scripts/model-preview.mjs"
   },
   "devDependencies": {
     "@tauri-apps/cli": "^2.13.1",
@@ -19,7 +21,12 @@
     "yaml": "^2.9.1"
   },
   "dependencies": {
+    "@novnc/novnc": "^1.7.0",
+    "@tauri-apps/api": "^2.13.0",
+    "@xterm/xterm": "^6.0.0",
     "eventsource-parser": "^4.1.3",
+    "lowlight": "^3.3.0",
+    "marked": "^18.4.2",
     "solid-js": "^1.9.21"
   }
 }
