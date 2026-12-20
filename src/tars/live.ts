@@ -1,6 +1,7 @@
 import { createEffect, createSignal, on, onCleanup } from "solid-js";
 import type { Accessor } from "solid-js";
 import type { ResumeEntry, RunAgentRequest, Session } from "../../contracts/tars";
+import { createNotifications } from "../notifications.ts";
 import { ApiError, createClient, type Client } from "./client.ts";
 import { transcript, type Line } from "./transcript.ts";
 
@@ -21,6 +22,7 @@ async function snapshot(client: Client, interrupts: boolean, signal: AbortSignal
       typeof s.profile !== "string" || typeof s.status !== "string")) throw Error("Invalid session list.");
   return {
     items: sessions.items, pending: pending?.items ?? [],
+    sessionSeq: sessions.fleetSeq,
     cursor: Math.min(sessions.fleetSeq, pending?.fleetSeq ?? Infinity),
   };
 }
@@ -60,6 +62,7 @@ export function createLive(connection: Connection, selected: Accessor<string | u
   const lifetime = new AbortController();
   const { signal } = lifetime;
   onCleanup(() => lifetime.abort());
+  const notifications = createNotifications(first, selected, signal);
   const [sessions, setSessions] = createSignal(first.items);
   const [pending, setPending] = createSignal(first.pending);
   const [titles, setTitles] = createSignal(new Map<string, string>());
@@ -118,7 +121,10 @@ export function createLive(connection: Connection, selected: Accessor<string | u
   }
 
   function decisions() {
-    if (capabilities.interrupts) background(inbox, client.interrupts, result => setPending(result.items));
+    if (capabilities.interrupts) background(inbox, client.interrupts, result => {
+      notifications?.decisions(result.items);
+      setPending(result.items);
+    });
   }
 
   function reconcile(id: string) {
@@ -134,11 +140,13 @@ export function createLive(connection: Connection, selected: Accessor<string | u
       for (const [id, runId] of cancellations()) {
         if (!fresh.items.some(s => s.sessionId === id && s.activeRunId === runId)) clearStopping(id, runId);
       }
+      notifications?.reset(fresh);
       setSessions(fresh.items);
       setPending(fresh.pending);
       fleetSeq = fresh.cursor;
     }
     await client.fleet(fleetSeq, signal, (event, seq) => {
+      notifications?.event(event);
       const id = event.sessionId;
       if (event.type === "session.updated") {
         const previous = sessions().find(s => s.sessionId === id);

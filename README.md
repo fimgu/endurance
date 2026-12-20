@@ -38,6 +38,7 @@ Only use synthetic data with the fixture. The sample workspace and tool results 
 
 Use a trusted HTTPS base URL with or without the trailing `/v1`. HTTP is limited to loopback development. The client discovers profiles and capabilities, uses bearer-authenticated requests and follows the selected session and fleet over server-sent events. Keep streaming responses unbuffered. Allow requests from the deployed client origin, including CORS preflight for authorization, JSON and idempotency headers. The packaged Mac app uses `tauri://localhost`.
 
+- On macOS, turn on **Desktop notifications** in **Settings** for pending requests and finished tasks while connected. Alerts are off by default. They omit conversation details and stay silent for the session you’re reading. macOS controls delivery in **System Settings → Notifications**.
 - The desktop app can save a token in macOS Keychain per server when you opt in. **Disconnect** drops the active credential and subscriptions. To delete a saved token, open **Connect to TARS**, select the server and choose **Forget token**.
 - Unsent drafts, scroll positions and uncertain requests stay in the current window. If acknowledgement is lost, **Retry request** reuses the original message or decision and request ID. After a reload, check server history before submitting again.
 - Switching sessions or disconnecting does not send a cancellation. TARS controls retention, expiration and what work continues while you are away.
