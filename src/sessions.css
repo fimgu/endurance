@@ -1,0 +1,6 @@
+.session-row { display: flex; align-items: center }
+.session-row button { min-width: 0 }
+.session-row button[data-match=false] { color: var(--subtle) }
+.session-row b { color: var(--accent) }
+.session-row .agents { flex: 0 0 30px; padding: 8px; color: var(--subtle) }
+.agents[aria-expanded=true] svg { transform: rotate(90deg) }
