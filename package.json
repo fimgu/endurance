@@ -6,16 +6,20 @@
     "dev": "vite",
     "build": "tsc && vite build",
     "tauri": "tauri",
-    "test": "npm run build && node --test tests/*.test.mjs"
+    "test": "npm run build && node --test tests/*.test.mjs",
+    "contract": "node scripts/generate-contract.mjs"
   },
   "devDependencies": {
     "@tauri-apps/cli": "^2.13.1",
+    "json-schema-to-typescript": "^16.0.0",
     "puppeteer-core": "^26.3.0",
     "typescript": "^7.1.2",
     "vite": "^8.4.4",
-    "vite-plugin-solid": "^2.11.17"
+    "vite-plugin-solid": "^2.11.17",
+    "yaml": "^2.9.1"
   },
   "dependencies": {
+    "eventsource-parser": "^4.1.3",
     "solid-js": "^1.9.21"
   }
 }
