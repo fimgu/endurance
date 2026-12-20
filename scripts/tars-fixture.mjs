@@ -201,7 +201,7 @@ function runFixture(thread, input, fleet, delay, generate) {
   return run;
 }
 
-export async function startFixture({ port = 0, origins = [], token = "demo", delay = 120, generate } = {}) {
+export async function startFixture({ port = 0, origins = [], token = "demo", delay = 120, generate, onSubscribe } = {}) {
   const allowed = new Set(["http://127.0.0.1:1430", "http://localhost:1430", "tauri://localhost", "http://tauri.localhost", "https://tauri.localhost", ...origins]);
   const info = generate ? {
     ...capabilities, backend: "development",
@@ -285,7 +285,11 @@ export async function startFixture({ port = 0, origins = [], token = "demo", del
       if (pathname === "/v1/profiles") return json(res, { items: [agent] });
       if (generate && ["/v1/workspaces", "/v1/interrupts"].includes(pathname)) fail(501, "CAPABILITY_UNSUPPORTED", "Text only.");
       if (pathname === "/v1/workspaces") return json(res, { items: [workspace] });
-      if (pathname === "/v1/events") return fleet.attach(res, after);
+      if (pathname === "/v1/events") {
+        fleet.attach(res, after);
+        onSubscribe?.();
+        return;
+      }
       if (pathname === "/v1/sessions") return json(res, { items: list.map(t => t.session), fleetSeq: fleet.seq });
       if (pathname === "/v1/interrupts") {
         const id = searchParams.get("sessionId");

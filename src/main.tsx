@@ -1,9 +1,10 @@
 import { createEffect, createMemo, createSignal, For, onCleanup, onMount, Show } from "solid-js";
+import { invoke } from "@tauri-apps/api/core";
 import { render } from "solid-js/web";
 import type { ResumeEntry, RunAgentRequest, SessionStatus } from "../contracts/tars";
 import { samples } from "./fixtures";
 import { ApiError } from "./tars/client";
-import { createLive, errorText, working, type Connection } from "./tars/live";
+import { connect, createLive, errorText, working, type Connection } from "./tars/live";
 import { Connect } from "./Connect";
 import { Decisions } from "./Decisions";
 import { Inspector } from "./Inspector";
@@ -14,7 +15,7 @@ import "./style.css";
 type Row = { id: string; title: string; profile: string; status: SessionStatus };
 type Attempt = { source?: string; text: string; turn: RunAgentRequest };
 
-function Workspace(props: { connection?: Connection; change: () => void }) {
+function Workspace(props: { connection?: Connection; local?: boolean; change: () => void }) {
   const connection = props.connection;
   const [offline, setOffline] = createSignal(samples);
   const [selected, select] = createSignal<string | undefined>(
@@ -169,7 +170,7 @@ function Workspace(props: { connection?: Connection; change: () => void }) {
             </Show>;
           }}</For>
         </nav>
-        <small class="endpoint">{connection ? connection.client.base : "Offline preview"}</small>
+        <small class="endpoint">{props.local ? "On-device model · Text only" : connection ? connection.client.base : "Offline preview"}</small>
         <button class="account" onClick={props.change}>{connection ? "Disconnect" : "Connect to TARS"}</button>
       </aside>
       <main>
@@ -270,10 +271,32 @@ function Workspace(props: { connection?: Connection; change: () => void }) {
 function App() {
   const [connection, setConnection] = createSignal<Connection>();
   const [connecting, setConnecting] = createSignal(false);
+  const [pairing, setPairing] = createSignal("__ENDURANCE_PREVIEW__" in window);
+  const [local, setLocal] = createSignal(false);
+  const [failed, setFailed] = createSignal(false);
+  onMount(async () => {
+    if (!pairing()) return;
+    try {
+      const pair = await invoke<[number, string] | null>("take_preview");
+      if (!pair) throw Error();
+      const session = await connect("http://127.0.0.1:" + pair[0], pair[1], AbortSignal.timeout(15000));
+      setConnection(session);
+      setLocal(true);
+    } catch { setFailed(true); }
+    finally { setPairing(false); }
+  });
   return (
     <>
+      <Show when={pairing() || failed()}>
+        <div class="pairing" role="status">
+          {failed() ? "Local pairing failed. Relaunch the development server and app together." : "Connecting to the on-device model…"}
+          <Show when={failed()}><button onClick={() => setFailed(false)}>Continue offline</button></Show>
+        </div>
+      </Show>
+      <Show when={!pairing() && !failed()}>
       <Show keyed when={connection()} fallback={<Workspace change={() => setConnecting(true)} />}>
-        {session => <Workspace connection={session} change={() => setConnection(undefined)} />}
+        {session => <Workspace connection={session} local={local()} change={() => { setLocal(false); setConnection(undefined); }} />}
+      </Show>
       </Show>
       <Show when={connecting()}>
         <Connect onCancel={() => setConnecting(false)} onConnect={session => {

@@ -4,5 +4,5 @@
   "platforms": ["macOS"],
   "local": true,
   "webviews": ["main"],
-  "permissions": ["manage-tars-token"]
+  "permissions": ["manage-tars-token", "take-preview"]
 }

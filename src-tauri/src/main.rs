@@ -3,9 +3,19 @@
 #[cfg(target_os = "macos")]
 mod credentials;
 mod pins;
+#[cfg(target_os = "macos")]
+mod preview;
 
 fn main() {
     let builder = tauri::Builder::default();
+    #[cfg(target_os = "macos")]
+    let builder = if std::env::args().nth(1).as_deref() == Some("--local-preview") {
+        builder
+            .manage(preview::from_stdin())
+            .append_invoke_initialization_script(";window.__ENDURANCE_PREVIEW__ = true;")
+    } else {
+        builder
+    };
     #[cfg(target_os = "macos")]
     let builder = builder
         .append_invoke_initialization_script(";window.__ENDURANCE_KEYCHAIN__ = true;")
@@ -13,6 +23,7 @@ fn main() {
             credentials::save_token,
             credentials::load_token,
             credentials::delete_token,
+            preview::take_preview,
         ]);
 
     builder

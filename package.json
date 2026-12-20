@@ -9,7 +9,8 @@
     "test": "npm run build && node --test tests/*.test.mjs",
     "contract": "node scripts/generate-contract.mjs",
     "fixture": "node scripts/tars-fixture.mjs",
-    "model": "node scripts/model-preview.mjs"
+    "model": "node scripts/model-preview.mjs",
+    "local": "node scripts/local.mjs"
   },
   "devDependencies": {
     "@tauri-apps/cli": "^2.13.1",

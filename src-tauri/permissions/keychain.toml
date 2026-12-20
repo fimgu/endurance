@@ -2,3 +2,8 @@
 identifier = "manage-tars-token"
 description = "Manage the bearer token for a TARS endpoint in the Endurance Keychain service."
 commands.allow = ["save_token", "load_token", "delete_token"]
+
+[[permission]]
+identifier = "take-preview"
+description = "Receive the local model launcher's one-time pairing from the main window."
+commands.allow = ["take_preview"]

@@ -106,3 +106,5 @@ footer [role=status] { overflow-wrap: anywhere }
   header { gap: 4px; padding-inline: 14px }
   header span { display: none }
 }
+.pairing { grid-column: 1 / -1; display: grid; place-content: center; gap: 16px; color: var(--subtle) }
+.pairing button { color: var(--accent) }

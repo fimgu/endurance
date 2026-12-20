@@ -27,8 +27,12 @@ export async function* generate(messages, signal) {
   }
 }
 
-if (process.argv[1] === fileURLToPath(import.meta.url)) {
+export function checkModel() {
   execFileSync("xcrun", ["swift", script, "--check"], { stdio: "inherit" });
+}
+
+if (process.argv[1] === fileURLToPath(import.meta.url)) {
+  checkModel();
   const token = randomUUID();
   const server = await startFixture({ port: 1431, token, generate });
   console.log("Endurance development server · On-device model\nAddress", server.url, "\nToken", token);
