@@ -1,6 +1,6 @@
 import { createSignal, onCleanup, onMount, Show } from "solid-js";
 import { deleteToken, loadToken, saveToken, supportsKeychain } from "./credentials";
-import { endpoint } from "./tars/client";
+import { ApiError, endpoint } from "./tars/client";
 import { connect, errorText, type Connection } from "./tars/live";
 import "./connect.css";
 
@@ -13,7 +13,11 @@ function rememberedServer() {
   } catch { /* Storage may be disabled or the saved URL invalid. */ }
 }
 
-export function Connect(props: { onCancel: () => void; onConnect: (connection: Connection) => void }) {
+export function Connect(props: {
+  expiredServer?: string;
+  onCancel: () => void;
+  onConnect: (connection: Connection) => void;
+}) {
   const keychain = supportsKeychain();
   let dialog!: HTMLDialogElement;
   let address!: HTMLInputElement;
@@ -25,7 +29,10 @@ export function Connect(props: { onCancel: () => void; onConnect: (connection: C
   const [remember, setRemember] = createSignal(false);
   const [error, setError] = createSignal("");
   const [notice, setNotice] = createSignal("");
-  onMount(() => dialog.showModal());
+  onMount(() => {
+    dialog.showModal();
+    if (props.expiredServer) token.focus();
+  });
   onCleanup(() => { request?.abort(); token.value = ""; dialog.close(); });
 
   function reset() {
@@ -87,7 +94,11 @@ export function Connect(props: { onCancel: () => void; onConnect: (connection: C
         setError("Couldn’t read Keychain. Try again or enter a token.");
       } else {
         const message = signal.aborted ? "Connection timed out." : errorText(e);
-        setError(secret ? message.replaceAll(secret, "[redacted]") : message);
+        const safe = secret ? message.replaceAll(secret, "[redacted]") : message;
+        if (e instanceof ApiError && e.status === 401) {
+          if (mode === "manual") token.value = "";
+          setError("Enter a valid token and try again. " + safe);
+        } else setError(safe);
       }
     } finally {
       clearTimeout(timeout);
@@ -100,12 +111,16 @@ export function Connect(props: { onCancel: () => void; onConnect: (connection: C
       onCancel={e => saving() ? e.preventDefault() : props.onCancel()}>
       <form onSubmit={e => { e.preventDefault(); void submit("manual"); }}>
         <h2>Connect to TARS</h2>
+        <Show when={props.expiredServer}>
+          <p role="status">TARS rejected your token. Sign in again and check session history before resending any work.</p>
+        </Show>
         <p>Use a trusted server. {keychain
           ? "Saving a token also remembers the server address on this Mac."
           : "Your token stays in memory until you disconnect or reload."}</p>
         <label>Server address
           <input ref={address} type="url" required disabled={busy()} autocomplete="off" onInput={reset}
-            placeholder="https://tars.example.org" value={(keychain && rememberedServer()) || "http://127.0.0.1:1431"} />
+            placeholder="https://tars.example.org"
+            value={props.expiredServer || (keychain && rememberedServer()) || "http://127.0.0.1:1431"} />
         </label>
         <Show when={keychain}>
           <div class="keychain-actions">
