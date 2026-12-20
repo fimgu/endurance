@@ -58,3 +58,34 @@ test("merge echoed inputs by ID and handle full or compacted text", () => {
   chat.apply({ type: "TEXT_MESSAGE_CHUNK", delta: " done" });
   assert.deepEqual(chat.read().map(m => m.content), ["Hello", "Hi", "All done"]);
 });
+
+test("reject events from another session before applying their content", async t => {
+  const frames = [
+    { type: "RUN_STARTED", threadId: "b", runId: "r" },
+    { type: "RUN_STARTED", threadId: "a", runId: "r", input: { threadId: "b", runId: "r" } },
+    { type: "RUN_FINISHED", threadId: "b", runId: "r" },
+    { type: "session.updated", sessionId: "a", seq: 9 },
+  ];
+  t.mock.method(globalThis, "fetch", async () =>
+    new Response("id: 1\ndata: " + JSON.stringify(frames.shift()) + "\n\n",
+      { headers: { "content-type": "text/event-stream" } }));
+  const client = createClient(base, "private");
+  const applied = [];
+  while (frames.length > 1) {
+    await assert.rejects(client.events("a", 0, signal, e => applied.push(e)), /Unexpected/);
+  }
+  await assert.rejects(client.fleet(0, signal, e => applied.push(e)), /Unexpected/);
+  assert.deepEqual(applied, []);
+});
+
+test("validate session and run identity on metadata and write acknowledgements", async t => {
+  const session = { sessionId: "a" };
+  const run = { sessionId: "b", runId: "r" };
+  const results = [run, { session, run }, { session, run }, { sessionId: "b" }];
+  t.mock.method(globalThis, "fetch", async () => Response.json(results.shift()));
+  const client = createClient(base, "private");
+  await assert.rejects(client.run("a", "r", signal), /Unexpected TARS run/);
+  await assert.rejects(client.submit({ threadId: "a", runId: "r" }, signal), /Unexpected TARS run/);
+  await assert.rejects(client.cancel("a", "r", signal), /Unexpected TARS run/);
+  await assert.rejects(client.close("a", signal), /Unexpected TARS session/);
+});

@@ -1,7 +1,7 @@
 import { createParser } from "eventsource-parser";
 import type {
   AgUiEvent, AgUiMessage, CapabilitiesResponse, FleetEvent, MessagesSnapshot,
-  ProfileList, RunAgentRequest, Session, SessionAndRun, SessionList, WorkspaceList, PendingInterruptList,
+  ProfileList, Run, RunAgentRequest, Session, SessionAndRun, SessionList, WorkspaceList, PendingInterruptList,
 } from "../../contracts/tars";
 
 export class ApiError extends Error {
@@ -16,8 +16,13 @@ export class ApiError extends Error {
 }
 
 function sessionPath(id: string) {
-  if (!/^[\w.-]{1,128}$/.test(id) || id === "." || id === "..") throw Error("Invalid session ID");
+  if (typeof id !== "string" || !/^[\w.-]{1,128}$/.test(id) || id === "." || id === "..") throw Error("Invalid session ID");
   return "/sessions/" + id;
+}
+
+function checkRun(run: Run, id: string, runId: string) {
+  if (run.sessionId !== id || run.runId !== runId) throw Error("Unexpected TARS run.");
+  return run;
 }
 
 export function endpoint(value: string) {
@@ -68,6 +73,19 @@ export function createClient(address: string, token: string) {
 
   async function json<T>(path: string, signal: AbortSignal, body?: object, key?: string): Promise<T> {
     return (await request(path, signal, body, key)).json();
+  }
+
+  async function session(id: string, signal: AbortSignal, close = false) {
+    const result = await json<Session>(sessionPath(id) + (close ? "/close" : ""), signal, close ? {} : undefined);
+    if (result.sessionId !== id) throw Error("Unexpected TARS session.");
+    return result;
+  }
+
+  async function acknowledge(id: string, runId: string, response: Promise<SessionAndRun>) {
+    const result = await response;
+    if (result.session.sessionId !== id) throw Error("Unexpected TARS session.");
+    checkRun(result.run, id, runId);
+    return result;
   }
 
   async function pages<T extends { items: unknown[]; nextCursor?: string }>(path: string, signal: AbortSignal) {
@@ -121,7 +139,7 @@ export function createClient(address: string, token: string) {
     base, json,
     download: (path: string, signal: AbortSignal) => request(path, signal, undefined, undefined, false, true),
     interrupts: (signal: AbortSignal) => pages<PendingInterruptList>("/interrupts", signal),
-    close: (id: string, signal: AbortSignal) => json<Session>(sessionPath(id) + "/close", signal, {}),
+    close: (id: string, signal: AbortSignal) => session(id, signal, true),
     async discover(signal: AbortSignal) {
       const info = await json<CapabilitiesResponse>("/capabilities", signal);
       if (info.apiVersion !== "1" || !info.capabilities?.sessions || !/^ag-ui\/1\./.test(info.eventProtocol)) {
@@ -133,20 +151,36 @@ export function createClient(address: string, token: string) {
       return { profiles: items, workspaces, capabilities: info.capabilities, protocolVersion: info.eventProtocol.split("/")[1] };
     },
     sessions: (signal: AbortSignal) => pages<SessionList>("/sessions", signal),
-    session: (id: string, signal: AbortSignal) => json<Session>(sessionPath(id), signal),
+    session: (id: string, signal: AbortSignal) => session(id, signal),
+    async run(id: string, runId: string, signal: AbortSignal) {
+      if (!runId || runId === "." || runId === "..") throw Error("Invalid run ID.");
+      const path = sessionPath(id) + "/runs/" + encodeURIComponent(runId);
+      return checkRun(await json<Run>(path, signal), id, runId);
+    },
     async messages(id: string, signal: AbortSignal) {
       const value = await json<MessagesSnapshot>(sessionPath(id) + "/messages", signal);
       if (value.sessionId !== id) throw Error("Unexpected session history.");
       return { ...value, messages: history(value.messages) };
     },
     submit: (turn: RunAgentRequest, signal: AbortSignal) =>
-      json<SessionAndRun>("/sessions", signal, turn, turn.runId),
+      acknowledge(turn.threadId, turn.runId, json<SessionAndRun>("/sessions", signal, turn, turn.runId)),
     cancel: (id: string, runId: string, signal: AbortSignal) =>
-      json<SessionAndRun>(sessionPath(id) + "/cancel", signal, { runId }),
+      acknowledge(id, runId, json<SessionAndRun>(sessionPath(id) + "/cancel", signal, { runId })),
     fleet: (seq: number, signal: AbortSignal, apply: (e: FleetEvent, seq: number) => void, ready?: () => void) =>
-      watch("/events", seq, signal, apply, ready),
+      watch<FleetEvent>("/events", seq, signal, (event, cursor) => {
+        if (event.seq !== cursor) throw Error("Unexpected fleet event sequence.");
+        sessionPath(event.sessionId);
+        apply(event, cursor);
+      }, ready),
     events: (id: string, seq: number, signal: AbortSignal, apply: (e: AgUiEvent, seq: number) => void, ready?: () => void) =>
-      watch(sessionPath(id) + "/events", seq, signal, apply, ready),
+      watch<AgUiEvent>(sessionPath(id) + "/events", seq, signal, (event, cursor) => {
+        if ((event.type === "RUN_STARTED" || event.type === "RUN_FINISHED") && event.threadId !== id) {
+          throw Error("Unexpected event session.");
+        }
+        if (event.type === "RUN_STARTED" && event.input &&
+            (event.input.threadId !== id || event.input.runId !== event.runId)) throw Error("Unexpected run input.");
+        apply(event, cursor);
+      }, ready),
   };
 }
 
