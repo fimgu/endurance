@@ -135,3 +135,117 @@ test("on-device model streams an answer without fixture messages or tools", {
   assert.equal(await page.$("article.tool"), null);
   assert.doesNotMatch(await page.$eval("article.assistant", el => el.textContent), /Fixture reply/);
 });
+
+test("retry after a lost acknowledgement sends the identical request and creates one turn", async t => {
+  const connect = await setup(t);
+  const page = await connect();
+  // Drop the acknowledgement only after the actual fixture accepted the run.
+  const network = await page.createCDPSession();
+  await network.send("Fetch.enable", { patterns: [{ urlPattern: "*/v1/sessions", requestStage: "Response" }] });
+  const attempts = [];
+  network.on("Fetch.requestPaused", ({ requestId, request, responseStatusCode }) => {
+    if (request.method === "POST") {
+      attempts.push({ status: responseStatusCode, body: request.postData,
+        key: new Headers(request.headers).get("idempotency-key") });
+      if (attempts.length === 1) return network.send("Fetch.failRequest", { requestId, errorReason: "ConnectionClosed" });
+    }
+    return network.send("Fetch.continueRequest", { requestId });
+  });
+  await send(page, "send once");
+  await page.waitForSelector(button("Retry request"));
+  assert.equal(attempts[0].status, 202);
+  assert.equal(attempts[0].key, JSON.parse(attempts[0].body).runId);
+  assert.equal(await page.$eval("textarea", el => el.value), "send once");
+  await click(page, "Retry request");
+  await reply(page, "Fixture reply: send once");
+  assert.deepEqual(attempts, [attempts[0], attempts[0]]);
+  assert.equal(await page.$$eval("nav button", rows => rows.length), 1);
+  assert.equal(await page.$$eval("article.user", rows => rows.length), 1);
+  assert.equal(await page.$$eval("article.assistant", rows => rows.length), 1);
+  assert.equal(await page.$eval("textarea", el => el.value), "");
+});
+
+for (const expired of [false, true]) {
+  test(expired ? "expired cursor reloads a canonical snapshot" : "truncated stream resumes after its last complete event", async t => {
+    const attached = Promise.withResolvers();
+    const connect = await setup(t, async function* () {
+      yield "first";
+      await attached.promise;
+      yield " second";
+    });
+    const page = await connect();
+    const cursors = [];
+    let snapshots = 0;
+    let lastComplete;
+    await page.setRequestInterception(true);
+    page.on("request", async request => {
+      const url = new URL(request.url());
+      if (request.method() === "GET" && url.pathname.endsWith("/messages")) snapshots++;
+      if (request.method() !== "GET" || !/^\/v1\/sessions\/[^/]+\/events$/.test(url.pathname)) return request.continue();
+      cursors.push(Number(url.searchParams.get("afterSeq")));
+      const headers = { "Access-Control-Allow-Origin": new URL(page.url()).origin };
+      if (cursors.length === 1) {
+        const response = await fetch(url, {
+          headers: { authorization: request.headers().authorization }, signal: AbortSignal.timeout(10000),
+        });
+        attached.resolve();
+        // Cut the stream inside the second delta, after its id but before its data is complete.
+        let frames = "";
+        for await (const chunk of response.body.pipeThrough(new TextDecoderStream())) {
+          frames += chunk;
+          if (frames.includes(" second")) break;
+        }
+        const body = frames.slice(0, frames.indexOf(" second"));
+        lastComplete = Number([...body.matchAll(/^id: (\d+)/gm)].at(-2)[1]);
+        return request.respond({ contentType: "text/event-stream", headers, body });
+      }
+      if (expired && cursors.length === 2) {
+        return request.respond({ status: 410, headers, contentType: "application/json",
+          body: JSON.stringify({ error: { code: "CURSOR_EXPIRED", message: "Events pruned." } }) });
+      }
+      return request.continue();
+    });
+
+    await send(page, "stream test");
+    await reply(page, "first second");
+    await page.waitForSelector("footer [role=alert]", { hidden: true });
+    assert.equal(cursors[0], 0);
+    assert.ok(lastComplete > 0);
+    assert.equal(cursors[1], lastComplete);
+    assert.equal(snapshots, expired ? 2 : 1);
+    if (expired) assert.ok(cursors[2] > lastComplete);
+    assert.deepEqual(await page.$$eval("article.assistant .reply", rows => rows.map(el => el.textContent.trim())), ["first second"]);
+  });
+}
+
+test("late failures, transcripts and drafts stay with their own session", async t => {
+  const finish = Promise.withResolvers();
+  const connect = await setup(t, async function* (messages) {
+    if (messages.at(-1).content === "first session") {
+      yield "partial answer";
+      await finish.promise;
+      throw Error("synthetic background failure");
+    }
+    yield "second answer";
+  });
+  const page = await connect();
+  await send(page, "first session");
+  await page.waitForSelector("article.assistant .reply p");
+  await page.locator("textarea").fill("first draft");
+  await page.click(".new");
+  await send(page, "second session");
+  await reply(page, "second answer");
+  await page.locator("textarea").fill("second draft");
+  assert.match(await page.$eval("nav", el => el.textContent), /Working/);
+  finish.resolve();
+  await page.waitForFunction(() => ![...document.querySelectorAll("nav h2")].some(h => h.textContent === "Working"));
+  assert.doesNotMatch(await page.$eval("main", el => el.innerText), /partial answer|could not finish/);
+  await click(page, "first session");
+  await page.waitForFunction(() => document.querySelector("footer").innerText.includes("could not finish"));
+  assert.match(await page.$eval("article.assistant", el => el.textContent), /partial answer/);
+  assert.equal(await page.$eval("textarea", el => el.value), "first draft");
+  await click(page, "second session");
+  await reply(page, "second answer");
+  assert.equal(await page.$eval("textarea", el => el.value), "second draft");
+  assert.doesNotMatch(await page.$eval("main", el => el.innerText), /partial answer|could not finish/);
+});
