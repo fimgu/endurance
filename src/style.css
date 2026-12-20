@@ -13,8 +13,8 @@
 }
 
 :root[data-theme=light] { color-scheme: light }
-:root[data-theme=dark] { color-scheme: dark }
 :root[data-theme=dark] {
+  color-scheme: dark;
   --canvas: #1d1e1c;
   --rail: #171816;
   --ink: #f4f3ec;
@@ -113,3 +113,11 @@ footer [role=status] { overflow-wrap: anywhere }
 .rail-actions .account { flex: 1 }
 .latest { align-self: center; padding: 6px 12px; background: var(--rail); border: 1px solid var(--line); font-size: 13px }
 header > span { max-width: 32%; overflow: hidden; white-space: nowrap; text-overflow: ellipsis }
+
+.welcome { grid-column: 1 / -1; align-self: center; justify-self: center; width: min(340px, 90vw); text-align: center }
+.welcome h1 { font-size: 30px; letter-spacing: -1px; margin: 12px 0 6px }
+.welcome p { color: var(--subtle); font-size: 16px; margin-bottom: 26px }
+.welcome button { display: block; width: 100%; padding: 11px; margin-top: 6px; font-weight: 500 }
+.welcome .connect { background: var(--ink); color: var(--canvas) }
+.welcome button:hover { opacity: .8 }
+footer details { overflow-wrap: anywhere }

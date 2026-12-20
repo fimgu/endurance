@@ -1,5 +1,5 @@
 import { createEffect, createMemo, createSignal, For, onCleanup, onMount, Show } from "solid-js";
-import { invoke } from "@tauri-apps/api/core";
+import { invoke, isTauri } from "@tauri-apps/api/core";
 import { render } from "solid-js/web";
 import type { ResumeEntry, RunAgentRequest, SessionStatus } from "../contracts/tars";
 import { samples } from "./fixtures";
@@ -45,10 +45,14 @@ function Workspace(props: { connection?: Connection; local?: boolean; change: ()
     title: live.titles().get(session.sessionId) ?? [session.profile, session.sessionId.slice(0, 8)].join(" · "),
   })) : offline());
   const current = () => rows().find(row => row.id === selected());
+  const workspaceName = () => {
+    const id = live?.current()?.workspace?.workspaceId;
+    return connection?.workspaces.find(w => w.workspaceId === id)?.name ?? id;
+  };
   const messages = (): Message[] => live ? live.messages() : offline().find(s => s.id === selected())?.messages ?? [];
   const status = () => current()?.status ?? "idle";
   const waiting = () => status() === "awaiting_interrupt" || !!pending().length;
-  const readOnly = () => ["closed", "error"].includes(status());
+  const readOnly = () => ["closed", "error"].includes(status()) || !!(live && selected() && !current());
   const canSend = () => draft().trim() && !busy() && !uncertain() && !working(status()) &&
     !waiting() && !readOnly() && !live?.loading() && !live?.problem() && (!connection || !!selected() || !!profile());
 
@@ -207,7 +211,7 @@ function Workspace(props: { connection?: Connection; local?: boolean; change: ()
         <Show when={settings()}><Settings close={() => showSettings(false)} /></Show>
         <header>
           <h1>{current()?.title ?? "New session"}</h1>
-          <span>{current()?.profile ?? (profile() || "General")}</span>
+          <span>{[current()?.profile ?? (profile() || "General"), workspaceName()].filter(Boolean).join(" · ")}</span>
           <Show when={connection && selected()}>
             <button onClick={() => inspect(true)}>Details</button>
             <Show when={!readOnly()}>
@@ -239,17 +243,21 @@ function Workspace(props: { connection?: Connection; local?: boolean; change: ()
         <Show when={!following() && !live?.loading()}><button class="latest" onClick={latest}>Jump to latest ↓</button></Show>
         <footer>
           <Show when={live?.problem()}>{text => <p role="alert">{text()}</p>}</Show>
+          <Show when={live && selected() && !current()}><p role="alert">This session is no longer available.</p></Show>
           <Show when={error()}><p role="alert">{error()}</p></Show>
           <Show when={uncertain()}>{attempt =>
             <>
-            <p role="alert">Delivery is uncertain. Retry the same {attempt().turn.resume ? "decision" : "message"} to check without duplicating work.</p>
-            <div class="actions">
-              <button disabled={busy()} onClick={() => forgetAttempt(selected())}>Dismiss</button>
-              <button disabled={busy()} class="primary" onClick={() => send(undefined, attempt())}>Retry request</button>
-            </div>
+              <p role="alert">Delivery is uncertain. Retry the original request to check without duplicating work.</p>
+              <details><summary>Original {attempt().turn.resume ? "decision" : "message"}</summary>
+                <p>{attempt().turn.resume ? JSON.stringify(attempt().turn.resume, null, 2) : attempt().text}</p>
+              </details>
+              <div class="actions">
+                <button disabled={busy()} onClick={() => forgetAttempt(selected())}>Dismiss</button>
+                <button disabled={busy()} class="primary" onClick={() => send(undefined, attempt())}>Retry request</button>
+              </div>
             </>
           }</Show>
-          <Show when={pending().length && JSON.stringify([selected(), pending()])} keyed>
+          <Show when={!readOnly() && pending().length && JSON.stringify([selected(), pending()])} keyed>
             {(_key) => {
               // Keep the displayed controls and their answers together across identical fleet refreshes.
               const snapshot = pending();
@@ -310,6 +318,7 @@ function App() {
   applyTheme();
   const [connection, setConnection] = createSignal<Connection>();
   const [connecting, setConnecting] = createSignal(false);
+  const [examples, setExamples] = createSignal(!isTauri());
   const [pairing, setPairing] = createSignal("__ENDURANCE_PREVIEW__" in window);
   const [local, setLocal] = createSignal(false);
   const [failed, setFailed] = createSignal(false);
@@ -329,13 +338,29 @@ function App() {
       <Show when={pairing() || failed()}>
         <div class="pairing" role="status">
           {failed() ? "Local pairing failed. Relaunch the development server and app together." : "Connecting to the on-device model…"}
-          <Show when={failed()}><button onClick={() => setFailed(false)}>Continue offline</button></Show>
+          <Show when={failed()}><button onClick={() => setFailed(false)}>Continue</button></Show>
         </div>
       </Show>
       <Show when={!pairing() && !failed()}>
-      <Show keyed when={connection()} fallback={<Workspace change={() => setConnecting(true)} />}>
-        {session => <Workspace connection={session} local={local()} change={() => { setLocal(false); setConnection(undefined); }} />}
-      </Show>
+        <Show keyed when={connection()} fallback={
+          <Show when={examples()} fallback={
+            <div class="welcome">
+              <img src={mark} width="58" alt="" />
+              <h1>Endurance</h1>
+              <p>Connect to your TARS server to start a session or pick up where you left off.</p>
+              <button class="connect" onClick={() => setConnecting(true)}>Connect to TARS</button>
+              <button onClick={() => setExamples(true)}>Explore offline</button>
+            </div>
+          }>
+            <Workspace change={() => setConnecting(true)} />
+          </Show>
+        }>
+          {session => <Workspace connection={session} local={local()} change={() => {
+            setLocal(false);
+            setExamples(!isTauri());
+            setConnection(undefined);
+          }} />}
+        </Show>
       </Show>
       <Show when={connecting()}>
         <Connect onCancel={() => setConnecting(false)} onConnect={session => {

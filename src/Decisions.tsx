@@ -28,12 +28,19 @@ export function Decisions(props: { items: PendingInterrupt[]; busy: boolean; onA
       <For each={props.items}>{({ interrupt: i }) => {
         const inputs = fields(i);
         const approval = inputs.some(([key, spec]) => key === "approved" && spec?.type === "boolean");
+        const required = i.responseSchema?.required ?? [];
         const simple = approval && inputs.every(([key]) => key === "approved" || key === "reason") &&
-          !((i.responseSchema?.required as string[] | undefined)?.includes("reason"));
+          Array.isArray(required) && required.every(key => key === "approved");
         const [invalid, setInvalid] = createSignal("");
         return (
           <fieldset disabled={props.busy}>
             <legend>{i.message || i.reason}</legend>
+            <Show when={i.toolCallId || i.metadata}>
+              <details>
+                <summary>Request details</summary>
+                <pre>{JSON.stringify({ toolCallId: i.toolCallId, metadata: i.metadata }, null, 2)}</pre>
+              </details>
+            </Show>
             <Show when={expired(i)} fallback={
               <Show when={simple} fallback={
                 <>
@@ -64,7 +71,10 @@ export function Decisions(props: { items: PendingInterrupt[]; busy: boolean; onA
         );
       }}</For>
       <button class="primary" disabled={!complete() || props.busy}
-        onClick={() => props.onAnswer(props.items.map(({ interrupt }) => answers().get(interrupt.id)!))}>
+        onClick={() => {
+          setNow(Date.now());
+          if (!props.busy && complete()) props.onAnswer(props.items.map(({ interrupt }) => answers().get(interrupt.id)!));
+        }}>
         Submit {props.items.length === 1 ? "decision" : "decisions"}
       </button>
     </section>
