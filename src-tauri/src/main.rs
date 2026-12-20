@@ -5,6 +5,8 @@ mod credentials;
 mod pins;
 #[cfg(target_os = "macos")]
 mod preview;
+#[cfg(target_os = "macos")]
+mod updates;
 
 fn main() {
     let builder = tauri::Builder::default();
@@ -27,6 +29,9 @@ fn main() {
             credentials::delete_token,
             preview::take_preview,
         ]);
+
+    #[cfg(target_os = "macos")]
+    let builder = builder.setup(updates::setup);
 
     builder
         .run(tauri::generate_context!())
