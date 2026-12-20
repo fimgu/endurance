@@ -4,7 +4,7 @@
 
 Endurance is the desktop application for delegating work to agents running on a TARS cluster. A developer can start several tasks, see which ones need attention, inspect the work, watch a running application and return later from a fresh client. Closing the window or quitting Endurance leaves work running under TARS lifecycle policy.
 
-**Current state.** Milestone 1.1 makes the offline Endurance shell the only app at the repository root. The [README](../README.md) describes what runs today. The first cluster workflow below is the target for M4. TARS deliverables are proposals for agreement with its maintainer.
+**Current state.** Endurance is the sole application at the repository root. The client implements the v1 conversation workflow, approvals, recovery and an optional inspector. The [README](../README.md) covers the deterministic server and local macOS text model. The first cluster workflow below still requires a deployed TARS v1 worker. TARS deliverables are proposals for agreement with its maintainer.
 
 ## First outcome
 
@@ -141,9 +141,9 @@ Both teams can start immediately using the same sample conversations and expecte
 | M7 Multiple platforms | Group views and test results by environment and revision | Add Windows and macOS workers and distribute one source snapshot | Test the same uncommitted edit on both systems and distinguish a platform failure |
 | M8 Daily use | Prioritize search, steering, uploads, accessibility, notifications and updates from real usage | Finalize retention, service reliability, quotas and recovery under load | Complete a working day across concurrent sessions, sleep and restart without losing decisions |
 
-### Next changes for M2
+### Integration handoff
 
-**Endurance.** Generate client types from the agreed contract, then connect a development adapter behind the existing conversation view. Keep the offline browser check independent of the cluster. When adding Markdown and code rendering, review the old components and their security tests at the local tag `philium-final` (commit `f68c105`). Preserve the behavior that treats untrusted content as text and keeps remote resources opt-in.
+**Endurance.** Generated types, authenticated requests, fleet and session streams, Markdown rendering, read-only view clients and a local development server are available. The local tests cover two viewers, acknowledgement loss, replay, cursor expiry, cancellation and scoped drafts. Local credentials are optional on macOS. Drafts and pending retries survive session switches within a window. The offline checks remain independent of TARS. Earlier Philium behavior is available at the local tag `philium-final` (commit `f68c105`).
 
 **TARS.** Supply a development endpoint and a deterministic profile that streams a reply, requests approval and produces a result. Publish sample requests, ordered event frames and expected snapshots alongside the contract. Include an unavailable capability and a failure before execution starts. The first client integration can proceed while real workers are being built.
 

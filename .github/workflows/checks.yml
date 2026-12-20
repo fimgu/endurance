@@ -21,7 +21,7 @@ jobs:
           node-version: lts/*
           check-latest: true
       - run: npm ci
-      - name: Build and test the offline shell
+      - name: Test offline and connected Endurance workflows
         run: |
           export CHROME="$(command -v google-chrome)"
           test -x "$CHROME"
