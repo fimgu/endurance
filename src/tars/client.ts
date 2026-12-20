@@ -1,7 +1,7 @@
 import { createParser } from "eventsource-parser";
 import type {
   AgUiEvent, AgUiMessage, CapabilitiesResponse, FleetEvent, MessagesSnapshot,
-  ProfileList, RunAgentRequest, Session, SessionAndRun, SessionList,
+  ProfileList, RunAgentRequest, Session, SessionAndRun, SessionList, WorkspaceList, PendingInterruptList,
 } from "../../contracts/tars";
 
 export class ApiError extends Error {
@@ -42,7 +42,8 @@ export function createClient(address: string, token: string) {
   if (!token.trim()) throw Error("Enter a bearer token.");
   const authorization = "Bearer " + token.trim();
 
-  async function request(path: string, signal: AbortSignal, body?: object, key?: string, stream = false) {
+  async function request(path: string, signal: AbortSignal, body?: object, key?: string, stream = false, binary = false) {
+    if (!path.startsWith("/") || new URL(base + path).origin !== new URL(base).origin) throw Error("Invalid API path.");
     const response = await fetch(base + path, {
       method: body ? "POST" : "GET", signal, redirect: "error", credentials: "omit", cache: "no-store",
       headers: {
@@ -59,7 +60,7 @@ export function createClient(address: string, token: string) {
       throw new ApiError(response.status, problem?.code, typeof problem?.message === "string" ? problem.message : fallback);
     }
     const mime = response.headers.get("content-type")?.split(";")[0].trim();
-    if (mime !== (stream ? "text/event-stream" : "application/json")) {
+    if (!binary && mime !== (stream ? "text/event-stream" : "application/json")) {
       throw Error("Unexpected response from TARS. Check the server address.");
     }
     return response;
@@ -84,12 +85,13 @@ export function createClient(address: string, token: string) {
   }
 
   async function watch<T extends FleetEvent | AgUiEvent>(
-    path: string, after: number, signal: AbortSignal, apply: (event: T) => void,
+    path: string, after: number, signal: AbortSignal, apply: (event: T, seq: number) => void, ready?: () => void,
   ) {
     if (!Number.isSafeInteger(after) || after < 0) throw Error("Invalid stream cursor.");
     const response = await request(path + "?afterSeq=" + after, signal, undefined, undefined, true);
     if (!response.body) throw Error("Missing event stream.");
     const reader = response.body.getReader();
+    ready?.();
     const decoder = new TextDecoder();
     const parser = createParser({
       maxBufferSize: 8 * 1024 * 1024,
@@ -100,7 +102,7 @@ export function createClient(address: string, token: string) {
         if (seq <= after || signal.aborted) return;
         const event = JSON.parse(data);
         if (typeof event?.type !== "string") throw Error("Invalid event payload.");
-        apply(event);
+        apply(event, seq);
         after = seq;
       },
     });
@@ -116,14 +118,19 @@ export function createClient(address: string, token: string) {
   }
 
   return {
-    base,
+    base, json,
+    download: (path: string, signal: AbortSignal) => request(path, signal, undefined, undefined, false, true),
+    interrupts: (signal: AbortSignal) => pages<PendingInterruptList>("/interrupts", signal),
+    close: (id: string, signal: AbortSignal) => json<Session>(sessionPath(id) + "/close", signal, {}),
     async discover(signal: AbortSignal) {
       const info = await json<CapabilitiesResponse>("/capabilities", signal);
       if (info.apiVersion !== "1" || !info.capabilities?.sessions || !/^ag-ui\/1\./.test(info.eventProtocol)) {
         throw Error("This server does not support TARS v1 sessions.");
       }
       const { items } = await pages<ProfileList>("/profiles", signal);
-      return { profiles: items, protocolVersion: info.eventProtocol.split("/")[1] };
+      const workspaces = info.capabilities.workspaces ? (await pages<WorkspaceList>("/workspaces", signal)).items : [];
+      if (!Array.isArray(items) || !Array.isArray(workspaces)) throw Error("Invalid TARS discovery response.");
+      return { profiles: items, workspaces, capabilities: info.capabilities, protocolVersion: info.eventProtocol.split("/")[1] };
     },
     sessions: (signal: AbortSignal) => pages<SessionList>("/sessions", signal),
     session: (id: string, signal: AbortSignal) => json<Session>(sessionPath(id), signal),
@@ -136,10 +143,10 @@ export function createClient(address: string, token: string) {
       json<SessionAndRun>("/sessions", signal, turn, turn.runId),
     cancel: (id: string, runId: string, signal: AbortSignal) =>
       json<SessionAndRun>(sessionPath(id) + "/cancel", signal, { runId }),
-    fleet: (seq: number, signal: AbortSignal, apply: (e: FleetEvent) => void) =>
-      watch("/events", seq, signal, apply),
-    events: (id: string, seq: number, signal: AbortSignal, apply: (e: AgUiEvent) => void) =>
-      watch(sessionPath(id) + "/events", seq, signal, apply),
+    fleet: (seq: number, signal: AbortSignal, apply: (e: FleetEvent, seq: number) => void, ready?: () => void) =>
+      watch("/events", seq, signal, apply, ready),
+    events: (id: string, seq: number, signal: AbortSignal, apply: (e: AgUiEvent, seq: number) => void, ready?: () => void) =>
+      watch(sessionPath(id) + "/events", seq, signal, apply, ready),
   };
 }
 

@@ -1,109 +1,257 @@
-import { createSignal, For, Show } from "solid-js";
+import { createEffect, createMemo, createSignal, For, onCleanup, onMount, Show } from "solid-js";
 import { render } from "solid-js/web";
-import { samples, type Conversation, type Message } from "./fixtures";
+import type { ResumeEntry, RunAgentRequest, SessionStatus } from "../contracts/tars";
+import { samples } from "./fixtures";
+import { ApiError } from "./tars/client";
+import { createLive, errorText, working, type Connection } from "./tars/live";
+import { Connect } from "./Connect";
+import { Decisions } from "./Decisions";
+import { Inspector } from "./Inspector";
+import { Transcript, type Message } from "./Transcript";
 import mark from "../mark.svg";
 import "./style.css";
 
-function Transcript(props: { messages: Message[] }) {
-  return (
-    <For each={props.messages}>{message =>
-      <article class={message.role} aria-label={message.role === "user" ? "You" : "Agent"}>
-        <Show when={message.checks}>{checks =>
-          <details>
-            <summary>{checks().length} checks passed</summary>
-            <ul><For each={checks()}>{check => <li>{check}</li>}</For></ul>
-          </details>
-        }</Show>
-        <p>{message.content}</p>
-      </article>
-    }</For>
-  );
-}
+type Row = { id: string; title: string; profile: string; status: SessionStatus };
+type Attempt = { source?: string; text: string; turn: RunAgentRequest };
 
-function App() {
-  const [sessions, setSessions] = createSignal(samples);
-  const [selected, select] = createSignal<string | undefined>(samples[0].id);
-  const [drafts, setDrafts] = createSignal<Record<string, string>>({});
-  const current = () => sessions().find(s => s.id === selected());
-  const draft = () => drafts()[selected() ?? "new"] ?? "";
-  const canSend = () => draft().trim() && current()?.status !== "running";
+function Workspace(props: { connection?: Connection; change: () => void }) {
+  const connection = props.connection;
+  const [offline, setOffline] = createSignal(samples);
+  const [selected, select] = createSignal<string | undefined>(
+    connection ? connection.first.items[0]?.sessionId : samples[0].id,
+  );
+  const live = connection && createLive(connection, selected);
+  const [filter, setFilter] = createSignal("");
+  const [inspecting, inspect] = createSignal(false);
+  const [busy, setBusy] = createSignal(false);
+  const [error, setError] = createSignal("");
+  const [uncertain, setUncertain] = createSignal<Attempt>();
+  const [profile, setProfile] = createSignal(connection?.profiles.find(p => p.runnable)?.name ?? "");
+  const [workspace, setWorkspace] = createSignal("");
+  const [drafts, setDrafts] = createSignal(new Map<string | undefined, string>());
+  const draft = () => drafts().get(selected()) ?? "";
+  const pending = createMemo(() => live?.pending().filter(p => p.sessionId === selected()) ?? []);
+  const rows = createMemo<Row[]>(() => live ? live.sessions().map(session => ({
+    id: session.sessionId, profile: session.profile, status: session.status,
+    title: live.titles().get(session.sessionId) ?? [session.profile, session.sessionId.slice(0, 8)].join(" · "),
+  })) : offline());
+  const current = () => rows().find(row => row.id === selected());
+  const messages = (): Message[] => live ? live.messages() : offline().find(s => s.id === selected())?.messages ?? [];
+  const status = () => current()?.status ?? "idle";
+  const waiting = () => status() === "awaiting_interrupt" || !!pending().length;
+  const readOnly = () => ["closed", "error"].includes(status());
+  const canSend = () => draft().trim() && !busy() && !uncertain() && !working(status()) &&
+    !waiting() && !readOnly() && !live?.loading() && !live?.problem() && (!connection || !!selected() || !!profile());
+
+  function groupOf(row: Row) {
+    if (row.status === "awaiting_interrupt" || live?.pending().some(p => p.sessionId === row.id)) return "Needs attention";
+    return working(row.status) ? "Working" : "Recent";
+  }
+
   let input!: HTMLTextAreaElement;
-  let transcript!: HTMLDivElement;
+  let scroll!: HTMLDivElement;
+  let search!: HTMLInputElement;
+  let follow = true;
+  const positions = new Map<string, number>();
+  createEffect(() => {
+    messages();
+    if (follow) queueMicrotask(() => { if (follow) scroll.scrollTop = scroll.scrollHeight; });
+  });
 
   function openSession(id?: string) {
+    if (busy()) return;
+    if (selected()) positions.set(selected()!, scroll.scrollTop);
+    inspect(false);
+    setFilter("");
+    setError("");
+    follow = !id || !positions.has(id);
     select(id);
-    transcript.scrollTop = 0;
+    if (!follow && id) queueMicrotask(() => { scroll.scrollTop = positions.get(id) ?? 0; });
     input.focus();
   }
 
-  function edit(text: string) {
-    setDrafts(previous => ({ ...previous, [selected() ?? "new"]: text }));
+  function shortcuts(event: KeyboardEvent) {
+    if (!(event.metaKey || event.ctrlKey) || document.querySelector("dialog[open]")) return;
+    if (event.key === "k") { event.preventDefault(); search.focus(); search.select(); }
+    if (event.key === "n") { event.preventDefault(); openSession(); }
+  }
+  onMount(() => {
+    document.addEventListener("keydown", shortcuts);
+    onCleanup(() => document.removeEventListener("keydown", shortcuts));
+  });
+
+  function edit(text: string, id = selected()) {
+    setDrafts(previous => new Map(previous).set(id, text));
   }
 
-  // M1 is entirely in memory. Never contact an agent or fabricate a reply.
-  function send() {
-    if (!canSend()) return;
-    const message: Message = { role: "user", content: draft().trim() };
-    const session = current();
+  function preview(text: string) {
+    const message = { role: "user" as const, content: text };
     edit("");
-    if (session) {
-      setSessions(list => list.map(s => s === session ? { ...s, messages: [...s.messages, message] } : s));
+    if (selected()) {
+      setOffline(list => list.map(s => s.id === selected() ? { ...s, messages: [...s.messages, message] } : s));
     } else {
       const id = crypto.randomUUID();
-      setSessions(list => [{ id, title: message.content.slice(0, 60), profile: "General", status: "idle", messages: [message] }, ...list]);
+      setOffline(list => [{ id, title: text.slice(0, 60), profile: "General", status: "idle", messages: [message] }, ...list]);
       select(id);
     }
     input.focus();
-    transcript.scrollTop = transcript.scrollHeight;
+  }
+
+  async function send(resume?: ResumeEntry[], retry?: Attempt) {
+    if (busy() || (!resume && !retry && !canSend())) return;
+    const source = retry ? retry.source : selected();
+    const text = retry ? retry.text : draft().trim();
+    follow = true;
+    if (!live) return preview(text);
+    setError("");
+    setBusy(true);
+    let attempt = retry;
+    try {
+      attempt ??= { source, text, turn: await live.prepare(source, text, profile(), workspace(), resume) };
+      const id = await live.submit(attempt.turn);
+      if (!attempt.turn.resume && drafts().get(source)?.trim() === text) {
+        setDrafts(previous => { const next = new Map(previous); next.delete(source); return next; });
+      }
+      setUncertain(undefined);
+      select(id);
+      setFilter("");
+      input.focus();
+    } catch (e) {
+      if (attempt && (!(e instanceof ApiError) || e.status >= 500)) {
+        setUncertain(attempt);
+        setError("Delivery is uncertain. Retry the identical request to check without duplicating work.");
+      } else {
+        setUncertain(undefined);
+        setError(errorText(e));
+        if (e instanceof ApiError && [409, 410, 422].includes(e.status)) live.retry();
+      }
+    } finally { setBusy(false); }
+  }
+
+  async function closeSession() {
+    if (!live || !window.confirm("Permanently close this session and its child sessions? Active work will stop.")) return;
+    try { await live.close(); } catch (e) { setError(errorText(e)); }
   }
 
   return (
     <>
       <aside>
         <div class="brand"><img src={mark} alt="" width="26" />Endurance</div>
-        <button class="new" onClick={() => openSession()}><span aria-hidden="true">+</span>New session</button>
+        <button class="new" disabled={busy()} onClick={() => openSession()}><span aria-hidden="true">+</span>New session</button>
+        <input ref={search} type="search" class="search" aria-label="Search sessions" placeholder="Search sessions"
+          value={filter()} onInput={e => setFilter(e.currentTarget.value)} />
         <nav aria-label="Sessions">
-          <For each={["Working", "Recent"]}>{group =>
-            <section>
-              <h2>{group}</h2>
-              <For each={sessions().filter(s => (s.status === "running") === (group === "Working"))}>{s =>
-                <button aria-current={s.id === selected() ? "page" : undefined} onClick={() => openSession(s.id)}>
-                  <Show when={s.status === "running"}><i aria-hidden="true" /></Show>
-                  <span>{s.title}</span>
-                </button>
-              }</For>
-            </section>
-          }</For>
+          <For each={["Needs attention", "Working", "Recent"]}>{group => {
+            const visible = createMemo(() => rows().filter(row => groupOf(row) === group &&
+              [row.title, row.profile, row.id].join(" ").toLowerCase().includes(filter().trim().toLowerCase())));
+            return <Show when={visible().length}>
+              <section>
+                <h2>{group}</h2>
+                <For each={visible()}>{s =>
+                  <button disabled={busy()} aria-current={s.id === selected() ? "page" : undefined} onClick={() => openSession(s.id)}>
+                    <Show when={group !== "Recent"}><i aria-hidden="true" /></Show>
+                    <span>{s.title}</span>
+                  </button>
+                }</For>
+              </section>
+            </Show>;
+          }}</For>
         </nav>
-        <small>Offline preview</small>
+        <small class="endpoint">{connection ? connection.client.base : "Offline preview"}</small>
+        <button class="account" onClick={props.change}>{connection ? "Disconnect" : "Connect to TARS"}</button>
       </aside>
       <main>
         <header>
           <h1>{current()?.title ?? "New session"}</h1>
-          <span>{current()?.profile ?? "General"}</span>
+          <span>{current()?.profile ?? (profile() || "General")}</span>
+          <Show when={connection && selected()}>
+            <button onClick={() => inspect(true)}>Details</button>
+            <Show when={!readOnly()}><button class="close" disabled={busy()} onClick={closeSession}>Close session</button></Show>
+          </Show>
         </header>
-        <div class="scroll" ref={transcript}>
+        <div class="scroll" ref={scroll} onScroll={() => {
+          follow = scroll.scrollHeight - scroll.clientHeight - scroll.scrollTop < 48;
+        }}>
           <div class="thread">
-            <Show when={current()} fallback={<h2>What would you like to work on?</h2>}>
-              {session => <Transcript messages={session().messages} />}
+            <Show when={selected()} fallback={<h2>What would you like to work on?</h2>}>
+              <Show when={!live?.loading()} fallback={<small>Loading conversation…</small>}>
+                <Transcript messages={messages()} />
+              </Show>
             </Show>
           </div>
         </div>
         <footer>
-          <form onSubmit={event => { event.preventDefault(); send(); }}>
-            <textarea ref={input} rows="2" placeholder="Write a message…" aria-label="Message"
-              value={draft()} onInput={event => edit(event.currentTarget.value)}
+          <Show when={live?.problem()}>{text => <p role="alert">{text()}</p>}</Show>
+          <Show when={error()}><p role="alert">{error()}</p></Show>
+          <Show when={uncertain()}>{attempt =>
+            <div class="actions">
+              <button disabled={busy()} onClick={() => { setUncertain(undefined); setError(""); }}>Dismiss</button>
+              <button disabled={busy()} class="primary" onClick={() => send(undefined, attempt())}>Retry request</button>
+            </div>
+          }</Show>
+          <Show when={pending().length && pending().map(p => p.runId + p.interrupt.id).join(",")} keyed>
+            <Decisions items={pending()} busy={busy() || !!uncertain()} onAnswer={entries => send(entries)} />
+          </Show>
+          <Show when={connection && !selected()}>
+            <div class="choices">
+              <select aria-label="Profile" value={profile()} onChange={e => setProfile(e.currentTarget.value)}>
+                <For each={connection!.profiles}>{p =>
+                  <option value={p.name} disabled={!p.runnable}>{p.name}{p.runnable ? "" : " · unavailable"}</option>
+                }</For>
+              </select>
+              <Show when={connection!.capabilities.workspaces}>
+                <select aria-label="Workspace" value={workspace()} onChange={e => setWorkspace(e.currentTarget.value)}>
+                  <option value="">Default workspace</option>
+                  <For each={connection!.workspaces}>{w => <option value={w.workspaceId}>{w.name}</option>}</For>
+                </select>
+              </Show>
+            </div>
+            <Show when={!profile()}><p role="alert">No runnable profiles available.</p></Show>
+          </Show>
+          <form class="composer" onSubmit={event => { event.preventDefault(); void send(); }}>
+            <textarea ref={input} rows="2" placeholder={readOnly() ? "Read-only session" : "Write a message…"} aria-label="Message"
+              readOnly={readOnly()} value={draft()} onInput={event => edit(event.currentTarget.value)}
               onKeyDown={event => {
                 if (event.key === "Enter" && !event.shiftKey && !event.isComposing) {
                   event.preventDefault();
-                  send();
+                  void send();
                 }
               }} />
-            <button type="submit" disabled={!canSend()} aria-label="Add message to preview">↑</button>
+            <Show when={working(status()) && live?.current()?.activeRunId} fallback={
+              <button type="submit" disabled={!canSend()} aria-label={live ? "Send message" : "Add message to preview"}>↑</button>
+            }>{runId =>
+              <button class="stop" type="button" disabled={live?.stopping() === runId()} onClick={() => live?.stop()}>
+                {live?.stopping() === runId() ? "Stopping…" : "Stop"}
+              </button>
+            }</Show>
           </form>
-          <small>{current()?.status === "running" ? "Working · You can draft a follow-up" : "Sample data · Messages stay in this window until reload"}</small>
+          <small role="status">{live ? live.notice() || live.current()?.errorMessage ||
+            (busy() ? "Sending…" : waiting() ? "Waiting for input" : status()) :
+            working(status()) ? "Working · You can draft a follow-up" : "Sample data · Messages stay in this window until reload"}</small>
         </footer>
+        <Show when={inspecting() && connection && selected()}>{id =>
+          <Inspector sessionId={id()} client={connection!.client} capabilities={connection!.capabilities}
+            refresh={live!.refresh()} onSelect={openSession} onClose={() => inspect(false)} />
+        }</Show>
       </main>
+    </>
+  );
+}
+
+function App() {
+  const [connection, setConnection] = createSignal<Connection>();
+  const [connecting, setConnecting] = createSignal(false);
+  return (
+    <>
+      <Show keyed when={connection()} fallback={<Workspace change={() => setConnecting(true)} />}>
+        {session => <Workspace connection={session} change={() => setConnection(undefined)} />}
+      </Show>
+      <Show when={connecting()}>
+        <Connect onCancel={() => setConnecting(false)} onConnect={session => {
+          setConnecting(false);
+          setConnection(session);
+        }} />
+      </Show>
     </>
   );
 }
