@@ -98,6 +98,7 @@ test("reconnect restores selection and new-session context without replaying an 
     await page.waitForFunction(old => JSON.stringify(localStorage) !== old, {}, before);
   }
   await reconnect();
+  const firstResponse = page.waitForResponse(r => r.url().endsWith("/sessions") && r.request().method() === "POST");
   for (const text of ["first session", "second session"]) {
     await click("New session");
     await type(text);
@@ -106,6 +107,7 @@ test("reconnect restores selection and new-session context without replaying an 
     await page.waitForSelector("article.assistant");
     await page.waitForSelector("button.stop", { hidden: true });
   }
+  const { session } = await (await firstResponse).json();
   await click("first session");
   await editAndWait(() => type("first draft"));
   await click("New session");
@@ -114,7 +116,10 @@ test("reconnect restores selection and new-session context without replaying an 
   await reconnect();
   assert.equal(await draft(), "new draft");
   assert.equal(await page.$eval('[aria-label="Workspace"]', select => select.value), "sample");
-  await editAndWait(() => page.locator("nav button:last-of-type").click());
+  // Session labels are populated from history only after opening a conversation.
+  await page.locator(".search").fill(session.sessionId);
+  assert.equal(await page.$$eval("nav button", items => items.length), 1);
+  await editAndWait(() => page.locator("nav button").click());
   await reconnect();
   await page.waitForSelector("article.assistant");
   assert.equal(await page.$eval("h1", el => el.textContent), "first session");
