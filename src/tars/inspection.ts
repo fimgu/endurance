@@ -21,11 +21,33 @@ export async function listAll<T>(client: Client, path: string, signal: AbortSign
   return items;
 }
 
-export async function artifactBlob(client: Client, file: Artifact, signal: AbortSignal) {
+// Limit the actual decoded response, including chunked and compressed bodies.
+// Artifact metadata and Content-Length alone cannot bound the preview.
+async function boundedText(response: Response, limit: number) {
+  const reader = response.body?.getReader();
+  if (!reader) throw Error("Missing artifact body.");
+  const decoder = new TextDecoder("utf-8", { fatal: true });
+  let size = 0;
+  let text = "";
+  try {
+    if (Number(response.headers.get("content-length")) > limit) throw new RangeError();
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) return text + decoder.decode();
+      size += value.byteLength;
+      if (size > limit) throw new RangeError();
+      text += decoder.decode(value, { stream: true });
+    }
+  } finally {
+    await reader.cancel().catch(() => {});
+  }
+}
+
+async function artifactResponse(client: Client, file: Artifact, signal: AbortSignal, limit?: number) {
   const path = "/sessions/" + segment(file.sessionId) + "/artifacts/" + segment(file.artifactId);
   let response = await client.download(path + "?redirect=false", signal);
   if (response.headers.get("content-type")?.split(";")[0] === "application/json") {
-    const link: ArtifactDownload = await response.json();
+    const link: ArtifactDownload = limit ? JSON.parse(await boundedText(response, limit)) : await response.json();
     const url = new URL(link.presignedUrl, client.base + "/");
     const local = url.origin === new URL(client.base).origin && url.protocol === "http:";
     if (link.artifactId !== file.artifactId || url.username || url.password ||
@@ -37,6 +59,17 @@ export async function artifactBlob(client: Client, file: Artifact, signal: Abort
     });
     if (!response.ok) throw Error("Storage unavailable.");
   }
+  return response;
+}
+
+export async function artifactText(client: Client, file: Artifact, signal: AbortSignal, limit: number) {
+  if (file.sizeBytes > limit) throw new RangeError();
+  const response = await artifactResponse(client, file, signal, limit);
+  return boundedText(response, limit);
+}
+
+export async function artifactBlob(client: Client, file: Artifact, signal: AbortSignal) {
+  const response = await artifactResponse(client, file, signal);
   const bytes = await response.blob();
   return bytes.slice(0, bytes.size, "application/octet-stream");
 }
