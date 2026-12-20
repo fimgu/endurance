@@ -18,6 +18,8 @@ fn main() {
     };
     #[cfg(target_os = "macos")]
     let builder = builder
+        .plugin(tauri_plugin_notification::init())
+        .append_invoke_initialization_script(";window.__ENDURANCE_NOTIFICATIONS__ = true;")
         .append_invoke_initialization_script(";window.__ENDURANCE_KEYCHAIN__ = true;")
         .invoke_handler(tauri::generate_handler![
             credentials::save_token,
