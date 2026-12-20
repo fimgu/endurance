@@ -112,10 +112,12 @@ test("connected sessions stream, resume and cancel across independent clients", 
   await send(second, "slow");
   await click(second, "Stop");
   await second.waitForFunction(() => document.body.innerText.includes("Run cancelled."));
-  second.once("dialog", dialog => dialog.accept());
+  await click(second, "Close session");
+  await click(second, "Keep open");
+  await click(second, "Close session");
   const [closed] = await Promise.all([
     second.waitForResponse(r => r.url().endsWith("/close") && r.request().method() === "POST"),
-    click(second, "Close session"),
+    click(second, "Close permanently"),
   ]);
   assert.equal((await closed.json()).status, "closed");
   await click(second, "Disconnect");
@@ -156,12 +158,21 @@ test("retry after a lost acknowledgement sends the identical request and creates
   assert.equal(attempts[0].status, 202);
   assert.equal(attempts[0].key, JSON.parse(attempts[0].body).runId);
   assert.equal(await page.$eval("textarea", el => el.value), "send once");
+  await page.locator("nav button").click();
+  await reply(page, "Fixture reply: send once");
+  assert.equal(await page.$(button("Retry request")), null);
+  await page.locator("textarea").fill("another draft");
+  assert.equal(await page.$eval('[aria-label="Send message"]', button => button.disabled), false);
+  await page.click(".new");
+  await page.waitForSelector("footer [role=alert]");
   await click(page, "Retry request");
   await reply(page, "Fixture reply: send once");
   assert.deepEqual(attempts, [attempts[0], attempts[0]]);
   assert.equal(await page.$$eval("nav button", rows => rows.length), 1);
   assert.equal(await page.$$eval("article.user", rows => rows.length), 1);
   assert.equal(await page.$$eval("article.assistant", rows => rows.length), 1);
+  assert.equal(await page.$eval("textarea", el => el.value), "another draft");
+  await page.click(".new");
   assert.equal(await page.$eval("textarea", el => el.value), "");
 });
 

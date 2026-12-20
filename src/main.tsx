@@ -25,7 +25,11 @@ function Workspace(props: { connection?: Connection; change: () => void }) {
   const [inspecting, inspect] = createSignal(false);
   const [busy, setBusy] = createSignal(false);
   const [error, setError] = createSignal("");
-  const [uncertain, setUncertain] = createSignal<Attempt>();
+  const [attempts, setAttempts] = createSignal(new Map<string | undefined, Attempt>());
+  const uncertain = () => attempts().get(selected());
+  function forgetAttempt(id?: string) {
+    setAttempts(old => { const next = new Map(old); next.delete(id); return next; });
+  }
   const [profile, setProfile] = createSignal(connection?.profiles.find(p => p.runnable)?.name ?? "");
   const [workspace, setWorkspace] = createSignal("");
   const [drafts, setDrafts] = createSignal(new Map<string | undefined, string>());
@@ -48,6 +52,7 @@ function Workspace(props: { connection?: Connection; change: () => void }) {
     return working(row.status) ? "Working" : "Recent";
   }
 
+  let closeDialog!: HTMLDialogElement;
   let input!: HTMLTextAreaElement;
   let scroll!: HTMLDivElement;
   let search!: HTMLInputElement;
@@ -98,7 +103,7 @@ function Workspace(props: { connection?: Connection; change: () => void }) {
   }
 
   async function send(resume?: ResumeEntry[], retry?: Attempt) {
-    if (busy() || (!resume && !retry && !canSend())) return;
+    if (busy() || retry !== uncertain() || (!resume && !retry && !canSend())) return;
     const source = retry ? retry.source : selected();
     const text = retry ? retry.text : draft().trim();
     follow = true;
@@ -112,16 +117,16 @@ function Workspace(props: { connection?: Connection; change: () => void }) {
       if (!attempt.turn.resume && drafts().get(source)?.trim() === text) {
         setDrafts(previous => { const next = new Map(previous); next.delete(source); return next; });
       }
-      setUncertain(undefined);
+      forgetAttempt(source);
       select(id);
       setFilter("");
       input.focus();
     } catch (e) {
       if (attempt && (!(e instanceof ApiError) || e.status >= 500)) {
-        setUncertain(attempt);
-        setError("Delivery is uncertain. Retry the identical request to check without duplicating work.");
+        const lost = attempt;
+        setAttempts(old => new Map(old).set(source, lost));
       } else {
-        setUncertain(undefined);
+        forgetAttempt(source);
         setError(errorText(e));
         if (e instanceof ApiError && [409, 410, 422].includes(e.status)) live.retry();
       }
@@ -129,8 +134,15 @@ function Workspace(props: { connection?: Connection; change: () => void }) {
   }
 
   async function closeSession() {
-    if (!live || !window.confirm("Permanently close this session and its child sessions? Active work will stop.")) return;
-    try { await live.close(); } catch (e) { setError(errorText(e)); }
+    closeDialog.close();
+    if (!live || busy() || !selected()) return;
+    setBusy(true);
+    setError("");
+    try {
+      await live.close();
+      forgetAttempt(selected());
+    } catch (e) { setError(errorText(e)); }
+    finally { setBusy(false); }
   }
 
   return (
@@ -166,7 +178,17 @@ function Workspace(props: { connection?: Connection; change: () => void }) {
           <span>{current()?.profile ?? (profile() || "General")}</span>
           <Show when={connection && selected()}>
             <button onClick={() => inspect(true)}>Details</button>
-            <Show when={!readOnly()}><button class="close" disabled={busy()} onClick={closeSession}>Close session</button></Show>
+            <Show when={!readOnly()}>
+              <button class="close" disabled={busy()} onClick={() => closeDialog.showModal()}>Close session</button>
+              <dialog class="connection" aria-label="Close session permanently" ref={closeDialog}>
+                <h2>Close this session?</h2>
+                <p>This permanently closes the session and its child sessions. Active work will stop.</p>
+                <div class="actions">
+                  <button onClick={() => closeDialog.close()}>Keep open</button>
+                  <button class="primary" onClick={closeSession}>Close permanently</button>
+                </div>
+              </dialog>
+            </Show>
           </Show>
         </header>
         <div class="scroll" ref={scroll} onScroll={() => {
@@ -184,23 +206,30 @@ function Workspace(props: { connection?: Connection; change: () => void }) {
           <Show when={live?.problem()}>{text => <p role="alert">{text()}</p>}</Show>
           <Show when={error()}><p role="alert">{error()}</p></Show>
           <Show when={uncertain()}>{attempt =>
+            <>
+            <p role="alert">Delivery is uncertain. Retry the same {attempt().turn.resume ? "decision" : "message"} to check without duplicating work.</p>
             <div class="actions">
-              <button disabled={busy()} onClick={() => { setUncertain(undefined); setError(""); }}>Dismiss</button>
+              <button disabled={busy()} onClick={() => forgetAttempt(selected())}>Dismiss</button>
               <button disabled={busy()} class="primary" onClick={() => send(undefined, attempt())}>Retry request</button>
             </div>
+            </>
           }</Show>
-          <Show when={pending().length && pending().map(p => p.runId + p.interrupt.id).join(",")} keyed>
-            <Decisions items={pending()} busy={busy() || !!uncertain()} onAnswer={entries => send(entries)} />
+          <Show when={pending().length && JSON.stringify([selected(), pending()])} keyed>
+            {(_key) => {
+              // Keep the displayed controls and their answers together across identical fleet refreshes.
+              const snapshot = pending();
+              return <Decisions items={snapshot} busy={busy() || !!uncertain() || !!live?.problem()} onAnswer={entries => send(entries)} />;
+            }}
           </Show>
           <Show when={connection && !selected()}>
             <div class="choices">
-              <select aria-label="Profile" value={profile()} onChange={e => setProfile(e.currentTarget.value)}>
+              <select disabled={busy() || !!uncertain()} aria-label="Profile" value={profile()} onChange={e => setProfile(e.currentTarget.value)}>
                 <For each={connection!.profiles}>{p =>
                   <option value={p.name} disabled={!p.runnable}>{p.name}{p.runnable ? "" : " · unavailable"}</option>
                 }</For>
               </select>
               <Show when={connection!.capabilities.workspaces}>
-                <select aria-label="Workspace" value={workspace()} onChange={e => setWorkspace(e.currentTarget.value)}>
+                <select disabled={busy() || !!uncertain()} aria-label="Workspace" value={workspace()} onChange={e => setWorkspace(e.currentTarget.value)}>
                   <option value="">Default workspace</option>
                   <For each={connection!.workspaces}>{w => <option value={w.workspaceId}>{w.name}</option>}</For>
                 </select>
