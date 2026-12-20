@@ -84,7 +84,8 @@ mod tests {
                     files(&p, out);
                 }
             } else if (name.ends_with(".rs") && name != "pins.rs" && !name.ends_with("_tests.rs"))
-                || ((name.ends_with(".js") || name.ends_with(".jsx")) && !name.contains(".test."))
+                || (matches!(p.extension().and_then(|ext| ext.to_str()), Some("js" | "jsx" | "ts" | "tsx"))
+                    && !name.contains(".test."))
             {
                 out.push(p);
             }
@@ -127,6 +128,10 @@ mod tests {
         files(&root.join("src"), &mut all);
         files(&root.join("../src"), &mut all);
         assert!(all.len() > 10, "scanner found too few files");
+        let endurance = root.join("../endurance");
+        files(&endurance.join("src"), &mut all);
+        files(&endurance.join("src-tauri/src"), &mut all);
+        assert!(all.contains(&endurance.join("src/main.tsx")));
         let strings = Regex::new(r#""(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|`[^`]*`"#).unwrap();
         let pins = Regex::new(concat!(
             r"[A-Za-z][\w.-]*/v?\d+\.\d+(?:\.\d+)?", // name/1.2.3 user agents

@@ -5,7 +5,8 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc && vite build",
-    "tauri": "tauri"
+    "tauri": "tauri",
+    "test": "npm run build && node --test ../scripts/render/endurance.mjs"
   },
   "devDependencies": {
     "@tauri-apps/cli": "^2.13.1",

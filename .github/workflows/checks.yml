@@ -28,6 +28,7 @@ jobs:
         run: |
           export CHROME="$(command -v google-chrome)"
           test -n "$CHROME"
+          npm test -w endurance
           node --test src/lib/*.test.js scripts/render/*.test.mjs
           node scripts/render/render.mjs "$RUNNER_TEMP/philium-render" --only=agents,code,stats,providers,repos --sets=populated
 
