@@ -9,6 +9,7 @@ import { Connect } from "./Connect";
 import { Settings, applyTheme, sendShortcut } from "./Settings";
 import { Decisions } from "./Decisions";
 import { Inspector } from "./Inspector";
+import { Sessions } from "./Sessions";
 import { Transcript, type Message } from "./Transcript";
 import mark from "../mark.svg";
 import "./style.css";
@@ -40,11 +41,16 @@ function Workspace(props: { connection?: Connection; local?: boolean; change: ()
   const [drafts, setDrafts] = createSignal(new Map<string | undefined, string>());
   const draft = () => drafts().get(selected()) ?? "";
   const pending = createMemo(() => live?.pending().filter(p => p.sessionId === selected()) ?? []);
-  const rows = createMemo<Row[]>(() => live ? live.sessions().map(session => ({
-    id: session.sessionId, profile: session.profile, status: session.status,
-    title: live.titles().get(session.sessionId) ?? [session.profile, session.sessionId.slice(0, 8)].join(" · "),
-  })) : offline());
-  const current = () => rows().find(row => row.id === selected());
+  const rows = createMemo(() => {
+    if (!live) return offline();
+    const requests = new Set(live.pending().map(p => p.sessionId));
+    return live.sessions().map(session => ({
+      id: session.sessionId, profile: session.profile, status: session.status, parentId: session.parentSessionId,
+      pending: session.pendingInterruptCount > 0 || requests.has(session.sessionId),
+      title: live.titles().get(session.sessionId) ?? [session.profile, session.sessionId.slice(0, 8)].join(" · "),
+    }));
+  });
+  const current = (): Row | undefined => rows().find(row => row.id === selected());
   const workspaceName = () => {
     const id = live?.current()?.workspace?.workspaceId;
     return connection?.workspaces.find(w => w.workspaceId === id)?.name ?? id;
@@ -55,11 +61,6 @@ function Workspace(props: { connection?: Connection; local?: boolean; change: ()
   const readOnly = () => ["closed", "error"].includes(status()) || !!(live && selected() && !current());
   const canSend = () => draft().trim() && !busy() && !uncertain() && !working(status()) &&
     !waiting() && !readOnly() && !live?.loading() && !live?.problem() && (!connection || !!selected() || !!profile());
-
-  function groupOf(row: Row) {
-    if (row.status === "awaiting_interrupt" || live?.pending().some(p => p.sessionId === row.id)) return "Needs attention";
-    return working(row.status) ? "Working" : "Recent";
-  }
 
   let closeDialog!: HTMLDialogElement;
   let input!: HTMLTextAreaElement;
@@ -180,23 +181,7 @@ function Workspace(props: { connection?: Connection; local?: boolean; change: ()
         <button class="new" disabled={busy()} onClick={() => openSession()}><span aria-hidden="true">+</span>New session</button>
         <input ref={search} type="search" class="search" aria-label="Search sessions" placeholder="Search sessions"
           value={filter()} onInput={e => setFilter(e.currentTarget.value)} />
-        <nav aria-label="Sessions">
-          <For each={["Needs attention", "Working", "Recent"]}>{group => {
-            const visible = createMemo(() => rows().filter(row => groupOf(row) === group &&
-              [row.title, row.profile, row.id].join(" ").toLowerCase().includes(filter().trim().toLowerCase())));
-            return <Show when={visible().length}>
-              <section>
-                <h2>{group}</h2>
-                <For each={visible()}>{s =>
-                  <button disabled={busy()} aria-current={s.id === selected() ? "page" : undefined} onClick={() => openSession(s.id)}>
-                    <Show when={group !== "Recent"}><i aria-hidden="true" /></Show>
-                    <span>{s.title}</span>
-                  </button>
-                }</For>
-              </section>
-            </Show>;
-          }}</For>
-        </nav>
+        <Sessions rows={rows()} selected={selected()} filter={filter()} busy={busy()} open={openSession} />
         <small class="endpoint">{props.local ? "On-device model · Text only" : connection ? connection.client.base : "Offline preview"}</small>
         <div class="rail-actions">
           <button class="account" onClick={props.change}>{connection ? "Disconnect" : "Connect to TARS"}</button>
