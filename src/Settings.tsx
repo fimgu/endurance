@@ -1,4 +1,5 @@
-import { createEffect, onCleanup, onMount } from "solid-js";
+import { createEffect, createSignal, onCleanup, onMount, Show } from "solid-js";
+import { notificationsEnabled, setNotifications, supportsNotifications } from "./notifications";
 import { preference } from "./preference";
 
 const [theme, setTheme] = preference("theme", ["system", "light", "dark"]);
@@ -16,6 +17,32 @@ export function applyTheme() {
   createEffect(apply);
   system.addEventListener("change", apply);
   onCleanup(() => system.removeEventListener("change", apply));
+}
+
+function NotificationSetting() {
+  const [busy, setBusy] = createSignal(false);
+  const [error, setError] = createSignal(false);
+  async function change(input: HTMLSelectElement) {
+    setBusy(true);
+    setError(false);
+    try {
+      await setNotifications(input.value === "on");
+    } catch {
+      input.value = "off";
+      setError(true);
+    } finally { setBusy(false); }
+  }
+  return (
+    <>
+      <label>Desktop notifications
+        <select value={notificationsEnabled() ? "on" : "off"} disabled={busy()} onChange={event => change(event.currentTarget)}>
+          <option value="off">Off</option>
+          <option value="on">Requests and finished tasks</option>
+        </select>
+      </label>
+      <Show when={error()}><p role="alert">Check notification permissions in System Settings.</p></Show>
+    </>
+  );
 }
 
 export function Settings(props: { close: () => void }) {
@@ -38,6 +65,7 @@ export function Settings(props: { close: () => void }) {
           <option value="modified">⌘ or Ctrl + Enter</option>
         </select>
       </label>
+      <Show when={supportsNotifications()}><NotificationSetting /></Show>
       <p>Shift + Enter adds a line. Use ⌘ or Ctrl with N for a new session and K to search.</p>
       <div class="actions"><button class="primary" onClick={props.close}>Done</button></div>
     </dialog>
