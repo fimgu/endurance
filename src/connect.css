@@ -1,0 +1,19 @@
+.connection .keychain-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 16px;
+  margin-top: 8px;
+  font-size: 13px;
+}
+.keychain-actions button { padding: 3px 0; color: var(--subtle) }
+.keychain-actions button:first-child { color: var(--ink); font-weight: 500 }
+.keychain-actions button:hover:not(:disabled) { text-decoration: underline }
+.connection label.save-token {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  font-size: 13px;
+  font-weight: 400;
+  margin-top: 10px;
+}
+.save-token input { accent-color: var(--accent) }
