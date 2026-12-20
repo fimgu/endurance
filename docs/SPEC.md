@@ -2,6 +2,8 @@
 
 Status: **draft v0.1** (2026-11-16). Open decisions are marked **[OPEN]**.
 
+For the proposed rebuild around TARS, see the [Endurance product and architecture specification](ENDURANCE.md).
+
 ## 1. Purpose
 
 Philium is a native, secure agent workstation. It replaces:
