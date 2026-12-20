@@ -41,10 +41,14 @@ pub async fn save_token(
     token: String,
 ) -> Result<(), &'static str> {
     let account = account(window.label(), &server)?;
+    save(SERVICE, &account, &token)
+}
+
+fn save(service: &str, account: &str, token: &str) -> Result<(), &'static str> {
     if token.trim().is_empty() {
         return Err("Enter a bearer token.");
     }
-    set_generic_password(SERVICE, &account, token.trim().as_bytes())
+    set_generic_password(service, account, token.trim().as_bytes())
         .map_err(|_| "Could not save the token in the macOS Keychain.")
 }
 
@@ -54,7 +58,11 @@ pub async fn load_token(
     server: String,
 ) -> Result<Option<String>, &'static str> {
     let account = account(window.label(), &server)?;
-    let options = PasswordOptions::new_generic_password(SERVICE, &account);
+    load(SERVICE, &account)
+}
+
+fn load(service: &str, account: &str) -> Result<Option<String>, &'static str> {
+    let options = PasswordOptions::new_generic_password(service, account);
     optional(generic_password(options))?
         .map(String::from_utf8)
         .transpose()
@@ -64,7 +72,11 @@ pub async fn load_token(
 #[tauri::command]
 pub async fn delete_token(window: WebviewWindow, server: String) -> Result<(), &'static str> {
     let account = account(window.label(), &server)?;
-    optional(delete_generic_password(SERVICE, &account)).map(|_| ())
+    delete(SERVICE, &account)
+}
+
+fn delete(service: &str, account: &str) -> Result<(), &'static str> {
+    optional(delete_generic_password(service, account)).map(|_| ())
 }
 
 #[cfg(test)]
@@ -103,5 +115,55 @@ mod tests {
             Ok(None)
         );
         assert!(optional::<()>(Err(Error::from_code(-1))).is_err());
+    }
+
+    #[test]
+    #[ignore = "writes temporary synthetic records to the current macOS Keychain"]
+    fn keychain_round_trip() {
+        use std::time::{SystemTime, UNIX_EPOCH};
+
+        // Use a unique service so this test never shares the application's records.
+        let nonce = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let service = format!("{SERVICE}.test.{}.{nonce}", std::process::id());
+        let first = account("main", "https://EXAMPLE.invalid:443/first/v1").unwrap();
+        let second = account("main", "https://example.invalid/second/v1").unwrap();
+        struct Cleanup<'a>(&'a str, [&'a str; 2]);
+        impl Drop for Cleanup<'_> {
+            fn drop(&mut self) {
+                for key in self.1 {
+                    let _ = delete(self.0, key);
+                }
+            }
+        }
+
+        for key in [&first, &second] {
+            assert!(load(&service, key).unwrap().is_none());
+        }
+        let _cleanup = Cleanup(&service, [&first, &second]);
+        save(&service, &first, "  synthetic-old  ").unwrap();
+        save(&service, &second, "synthetic-other").unwrap();
+        assert_eq!(
+            load(&service, &first).unwrap().as_deref(),
+            Some("synthetic-old")
+        );
+        save(&service, &first, "synthetic-new").unwrap();
+        assert!(save(&service, &first, " ").is_err());
+        assert_eq!(
+            load(&service, &first).unwrap().as_deref(),
+            Some("synthetic-new")
+        );
+
+        delete(&service, &first).unwrap();
+        delete(&service, &first).unwrap();
+        assert!(load(&service, &first).unwrap().is_none());
+        assert_eq!(
+            load(&service, &second).unwrap().as_deref(),
+            Some("synthetic-other")
+        );
+        delete(&service, &second).unwrap();
+        assert!(load(&service, &second).unwrap().is_none());
     }
 }

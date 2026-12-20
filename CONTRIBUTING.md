@@ -18,7 +18,15 @@ Run `npm ci` once from the repository root. See the [README](README.md) for plat
 
 The browser check uses an installed Chrome executable. Set `CHROME` to its path if it is outside the default macOS location. On Linux, for example, run `CHROME="$(command -v google-chrome)" npm test`.
 
-The Keychain browser check uses a mock. Rust tests check endpoint scoping and error handling without modifying your Keychain. Local macOS builds use an ad hoc signature and are intended for local testing. Distribution requires developer signing and notarization.
+The browser check uses a Keychain mock. The default Rust tests check endpoint scoping and error handling without modifying Keychain. On macOS, run this optional integration test with your login Keychain unlocked.
+
+```sh
+cargo test --locked --manifest-path src-tauri/Cargo.toml keychain_round_trip -- --ignored
+```
+
+Expect one passing test on macOS. It saves, replaces and deletes two synthetic records under a unique test service, checks isolation between servers and verifies cleanup. It never uses the production service. macOS may prompt for access.
+
+Local macOS builds use an ad hoc signature and are intended for local testing. Distribution requires developer signing and notarization.
 
 ## TARS contract
 
