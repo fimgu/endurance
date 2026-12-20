@@ -1,15 +1,15 @@
 ## Summary
 
-What does this change and why?
+Which milestone or issue does this address? What changed for the user?
 
-## Related issue
+## Exit check
 
-Closes #
+Describe how to reproduce the intended outcome and what you observed.
 
-## How it was tested
+## Verification
 
-- [ ] `cargo test` in `src-tauri/`
-- [ ] `npm run build`
-- [ ] Tried the change in the running app
+- [ ] `npm test`
+- [ ] `npm run tauri -- build --debug --no-bundle`
+- [ ] `cargo test --locked --manifest-path src-tauri/Cargo.toml`
 
-## Notes for reviewers
+Note any skipped checks, fixture limitations and remaining work.

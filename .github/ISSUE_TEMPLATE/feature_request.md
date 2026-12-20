@@ -1,6 +1,6 @@
 ---
 name: Feature request
-about: Suggest an idea for Philium
+about: Suggest an idea for Endurance
 labels: enhancement
 ---
 

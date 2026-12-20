@@ -1,27 +1,37 @@
-# Contributing to Philium
+# Contributing to Endurance
 
-Thanks for your interest in Philium. This guide covers how to set up, make a change and send it in.
+Use the [milestone plan](docs/ENDURANCE.md) to identify the outcome your change supports. Open an issue first for larger changes. Work on a focused branch, separate unrelated changes and describe the exit check in the pull request.
 
-## Setup
+## Local checks
 
-Follow [Requirements](README.md#requirements) and [Build](README.md#build) in the README. You need a HAL checkout next to Philium, or `HAL_DIR` pointing at one.
+Run `npm ci` once from the repository root. See the [README](README.md) for platform requirements.
 
-## Making a change
+| Command | Coverage |
+| --- | --- |
+| `npm run build` | Type-check the frontend and build the Vite assets |
+| `npm test` | Build, run transport and projection tests, then exercise offline and connected workflows in separate headless Chrome processes |
+| `ENDURANCE_MODEL_TEST=1 npm test` | Include a real on-device text response on a compatible Mac |
+| `npm run tauri -- build --bundles app` | Package the locally signed Mac app under `src-tauri/target/release/bundle/macos/` |
+| `npm run local -- --check` | Launch the Mac bundle, verify an authenticated fleet subscription, then exit |
+| `npm run tauri -- build --debug --no-bundle` | Compile the desktop executable without an installer |
+| `cargo test --locked --manifest-path src-tauri/Cargo.toml` | Run Rust tests, including the stale-pin guard |
 
-1. Open an issue first for anything larger than a small fix, so we can agree on the approach.
-2. Create a branch from `main`.
-3. Keep changes focused. One topic per pull request.
-4. Run the Rust tests with `cargo test` in `src-tauri/` and make sure `npm run build` succeeds.
-5. Open a pull request and fill in the template.
+The browser check uses an installed Chrome executable. Set `CHROME` to its path if it is outside the default macOS location. On Linux, for example, run `CHROME="$(command -v google-chrome)" npm test`.
 
-## Engineering rules
+The Keychain browser check uses a mock. Rust tests check endpoint scoping and error handling without modifying your Keychain. Local macOS builds use an ad hoc signature and are intended for local testing. Distribution requires developer signing and notarization.
 
-Read [AGENTS.md](AGENTS.md). In short, Philium always uses the latest versions, client fingerprints and model IDs, resolved at runtime. Any unavoidable literal lives in `src-tauri/src/pins.rs` with a written reason. The `no_stale_pins` test enforces this. Do not weaken it.
+## TARS contract
 
-## Reporting bugs and requesting features
+Use the [contract revision](docs/ENDURANCE.md#tars-integration-baseline) as the baseline. With a TARS checkout containing the matching OpenAPI and AG-UI schema, run
 
-Use the issue templates. For security problems, do not open a public issue. Contact the maintainer privately instead.
+```sh
+npm run contract -- /path/to/TARS/docs
+git diff -- contracts/tars.d.ts
+npm test
+```
 
-## Code of Conduct
+The generator resolves local schema references. Commit the generated types with intentional contract changes. The test server implements a subset of v1 and the on-device model exercises text only. Verify deployment behavior separately using the [acceptance checks](docs/ENDURANCE.md#acceptance-checks).
 
-By taking part you agree to follow the [Code of Conduct](CODE_OF_CONDUCT.md).
+Use synthetic data in tests, screenshots and logs. Describe which checks used fixtures and which ran against a real deployment. Never include access tokens, private messages or credentials in a report. Report security issues privately to the maintainer.
+
+Follow the runtime discovery and UI verification rules in [AGENTS.md](AGENTS.md) and the [code of conduct](CODE_OF_CONDUCT.md).

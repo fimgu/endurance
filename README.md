@@ -1,224 +1,49 @@
-<p align="center">
-  <img src="docs/assets/banner.png" alt="Philium" width="100%">
-</p>
+# Endurance
 
-<p align="center">
-  <a href="https://github.com/fimgu/philium/stargazers"><img src="https://img.shields.io/github/stars/fimgu/philium?style=flat" alt="GitHub stars"></a>
-  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue" alt="License: MIT"></a>
-  <img src="https://img.shields.io/badge/platform-macOS-lightgrey" alt="Platform: macOS">
-  <a href="https://tauri.app"><img src="https://img.shields.io/badge/built%20with-Tauri%202-24C8DB" alt="Built with Tauri 2"></a>
-  <a href="https://www.rust-lang.org"><img src="https://img.shields.io/badge/Rust-000000?logo=rust" alt="Rust"></a>
-  <a href="https://github.com/fimgu/philium/commits/main"><img src="https://img.shields.io/github/last-commit/fimgu/philium" alt="Last commit"></a>
-</p>
+Endurance is a desktop client for [TARS](https://github.com/B0bby31/TARS). Choose a profile and workspace, send a task, follow the reply and answer requests for approval. Open **Details** for run history, agent trees, results, artifacts and available read-only desktop or terminal views.
 
-<p align="center"><b>A calm desktop workspace for running coding agents on your own machine.</b></p>
+The client targets the [merged TARS v1 contract](https://github.com/B0bby31/TARS/blob/30f8e62719879b4ea0e33c7576530eb1ff4dcfd6/docs/api-spec.md). A TARS deployment must provide the workers, workspace access, isolation and authorization for real development tasks. The local tools below exercise the client without a cluster. Cluster execution and live media still need deployment verification.
 
-<p align="center">
-  <a href="#quick-start">Quick start</a> ·
-  <a href="#features">Features</a> ·
-  <a href="#requirements">Requirements</a> ·
-  <a href="#roadmap">Roadmap</a> ·
-  <a href="CONTRIBUTING.md">Contributing</a>
-</p>
+## Get started
 
-Philium is a desktop workspace for running coding agents on your own machine. It does three things: it reviews pull requests cheaply, it runs an orchestrator agent with helpers that share one workspace, and it gives those agents a real browser and a shared shell. Philium shows every message, tool call and model request, asks before tools run (unless you tell it not to), and keeps an eye on secrets leaving your machine.
+Use current Node.js LTS and npm. For a desktop build, install stable Rust and the [Tauri platform prerequisites](https://v2.tauri.app/start/prerequisites/). From the repository root, run `npm ci` once.
 
-<p align="center"><img src="docs/assets/screenshots/agents.png" alt="Philium agents view" width="100%"></p>
+| Goal | Start here |
+| --- | --- |
+| Chat with an on-device model on a Mac | Run `npm run local` or double-click [Endurance.command](scripts/Endurance.command) in Finder. |
+| Try a workspace task, tools and approvals | Start `npm run fixture`. In a second terminal run `npm run dev`, open the printed URL, then choose **Connect to TARS**. Use `http://127.0.0.1:1431` and the synthetic token `demo`. |
+| Connect to your cluster | Run `npm run tauri -- dev` or open the bundled app. Choose **Connect to TARS** and enter the server address and your bearer token. |
+| Explore the interface offline | Choose **Explore offline** in the desktop app or run `npm run dev` for the browser preview. Sample messages stay in memory. |
 
-<p align="center"><img src="docs/assets/demo.gif" alt="Philium demo" width="100%"></p>
+The browser and desktop development commands share port 1430. Stop one before starting the other. Endurance uses the application identifier `app.endurance.desktop`. Existing Philium installations and data remain separate.
 
-It is built with Tauri 2. The agent runtime is HAL, a separate project that Philium starts in the background and stops when you quit.
+### Local model on macOS
 
-## Why Philium
+The development launcher needs Xcode with Swift and Foundation Models, plus an available Apple Intelligence model. It builds the Mac bundle if absent, starts a loopback server on an ephemeral port and pairs the application once over a private pipe. Quit Endurance to stop that server. Relaunch with the same command for a new session. Run `npm run tauri -- build --bundles app` after source changes to rebuild the bundle.
 
-- **You can see everything.** Every message, tool call and model request is visible, so nothing happens out of view.
-- **You stay in control.** Tools ask before they run unless you choose otherwise.
-- **Your machine, your data.** Agents run locally and outgoing secrets are watched.
-- **Cheap, focused review.** PR reviews run on inexpensive models and keep token use low. Spend shows up in the review itself.
-- **One team, one workspace.** An orchestrator and its helpers work in the same checkout, browser and shell, so nothing gets copied around.
+This mode provides text chat only. It has no repository, shell tools, agent workers or live views. Conversations are held in memory and disappear when the server exits. The model helper stays outside the desktop bundle.
 
-## Features
+For a separate development server, run `npm run model`. Connect manually using the temporary token printed in that terminal. It shares port 1431 with the fixture, so run one at a time. Avoid saving temporary tokens.
 
-<table>
-  <tr>
-    <td width="50%" valign="top">
-      <img src="docs/assets/screenshots/review.png" alt="Review" width="100%"><br>
-      <b>Review</b><br>
-      Review pull requests with cheap models, then approve or request changes through the GitHub CLI.
-    </td>
-    <td width="50%" valign="top">
-      <img src="docs/assets/screenshots/diff.png" alt="Changes" width="100%"><br>
-      <b>Changes</b><br>
-      One diff for the whole agent tree, labelled by the agent that made each change.
-    </td>
-  </tr>
-  <tr>
-    <td width="50%" valign="top">
-      <img src="docs/assets/screenshots/home.png" alt="Home" width="100%"><br>
-      <b>Home</b><br>
-      A get-set-up checklist and an overview of what your agents are doing.
-    </td>
-    <td width="50%" valign="top">
-      <img src="docs/assets/screenshots/terminals.png" alt="Terminals" width="100%"><br>
-      <b>Terminals</b><br>
-      Shared shells next to your agents. You and they see the same session.
-    </td>
-  </tr>
-  <tr>
-    <td width="50%" valign="top">
-      <img src="docs/assets/screenshots/skills.png" alt="Skills" width="100%"><br>
-      <b>Skills</b><br>
-      Extra tools and MCP servers your agents can use.
-    </td>
-    <td width="50%" valign="top">
-      <img src="docs/assets/screenshots/running.png" alt="Running" width="100%"><br>
-      <b>Running</b><br>
-      Every agent tree with its spend against its budget, one Stop per tree, and every background job.
-    </td>
-  </tr>
-</table>
+### Exercise the workflow
 
-## Compared with single-CLI agents
+1. Connect to the fixture and start a **New session**. Select **Sample app** and send a short task. Expand the tool entry and open **Details** to inspect the result.
+2. Send `request approval`. Open a second independent browser window, connect to the same server and open the waiting session. Approve or decline, then submit. Both clients should reflect that decision.
+3. Send `slow` and select **Stop**. Wait for the cancellation outcome. Send `fail` to see a synthetic run failure.
+4. Disconnect, then reconnect while the server is still running. Inspect the conversation and artifacts. **Close session** permanently ends work and can cascade to child sessions on TARS.
 
-A general comparison with running one command-line agent in one terminal. It is not a claim about any specific product.
+Only use synthetic data with the fixture. The sample workspace and tool results are simulated. The fixture runs in memory, and anyone on the computer with the example token can access it.
 
-| | Single-CLI agent | Philium |
-| --- | --- | --- |
-| Agents at once | Usually one per terminal | Several, side by side |
-| Repositories | One working directory | Many, added in Repos |
-| Visibility of tool calls and model requests | Scrollback text | Structured timeline |
-| Approval before tools run | Varies | Yes, by default |
-| Secret leak watching | Varies | Built in |
-| Pull request review | Manual | Built in, on cheap models |
-| Setup | One binary | Desktop app plus the HAL runtime |
-| Works from a plain SSH session | Yes | No, needs a desktop |
+### Working with a cluster
 
-## Install
+Use a trusted HTTPS base URL with or without the trailing `/v1`. HTTP is limited to loopback development. The client discovers profiles and capabilities, uses bearer-authenticated requests and follows the selected session and fleet over server-sent events. Keep streaming responses unbuffered. Allow requests from the deployed client origin, including CORS preflight for authorization, JSON and idempotency headers. The packaged Mac app uses `tauri://localhost`.
 
-Philium runs on Apple Silicon Macs (M1 or later) with macOS 12 or newer.
+- The desktop app can save a token in macOS Keychain per server when you opt in. **Disconnect** drops the active credential and subscriptions. To delete a saved token, open **Connect to TARS**, select the server and choose **Forget token**.
+- Unsent drafts, scroll positions and uncertain requests stay in the current window. If acknowledgement is lost, **Retry request** reuses the original message or decision and request ID. After a reload, check server history before submitting again.
+- Switching sessions or disconnecting does not send a cancellation. TARS controls retention, expiration and what work continues while you are away.
+- TARS v1 views are read-only. The TARS worker must provide the target operating system, application automation and secure media transport. Keyboard and pointer control are outside v1.
 
-1. Download the latest `Philium_*_aarch64.dmg` from [Releases](https://github.com/fimgu/philium/releases/latest).
-2. Open the DMG and drag Philium into Applications.
-3. The app is not notarized yet, so macOS blocks the first launch. Run this once, then open Philium normally:
-
-   ```sh
-   xattr -dr com.apple.quarantine /Applications/Philium.app
-   ```
-
-   Or: try to open it, then go to System Settings, Privacy & Security, and choose Open Anyway.
-
-To build from source instead, see Quick start below.
-
-## Quick start
-
-```sh
-git clone https://github.com/fimgu/philium.git
-git clone <your HAL checkout> hal   # must sit next to philium, or set HAL_DIR
-cd philium
-npm install
-npm run sidecar
-npx tauri dev
-```
-
-Details are in [Build](#build) below.
-
-## Requirements
-
-The HAL agent runtime is required. Philium does not build or run agents without it.
-
-
-- Node.js and npm (a current LTS release)
-- Rust and Cargo, installed with rustup
-- The Tauri 2 system prerequisites for your platform (see the Tauri docs)
-- A checkout of HAL, the agent runtime Philium bundles. Philium does not build without it.
-
-Optional, for some features:
-
-- The GitHub CLI (`gh`), for reviewing and publishing pull requests
-- Docker or another container runtime, only if your projects use containers
-
-## Build
-
-Philium needs HAL next to it. By default the build script looks for a folder called `hal` beside your Philium checkout:
-
-```
-Developer/
-  hal/
-  philium/
-```
-
-If HAL lives somewhere else, set `HAL_DIR` to its path.
-
-```sh
-npm install
-npm run sidecar          # builds HAL and stages it for Philium
-npx tauri dev            # run in development mode
-npx tauri build          # build an installer for your platform
-```
-
-`npm run sidecar` runs `scripts/sidecar.sh`. It builds HAL's desktop server from `HAL_DIR` (or `../hal`) and copies the binary into `src-tauri/binaries/`, named for your platform. Run it again whenever you update HAL.
-
-Example with a custom location:
-
-```sh
-HAL_DIR=~/src/hal npm run sidecar
-```
-
-## First run
-
-When Philium opens, the Home screen shows a **Get set up** card. Each row links to the screen where you finish that step and ticks itself off as you go. You can press **Later** to hide it, and **Check again** to refresh it.
-
-Required:
-
-1. **Sign in to a provider.** Open Providers and connect at least one model provider.
-2. **Add a repository.** Open Repos and point Philium at a project you work on.
-3. **Sign in to the GitHub CLI.** Install `gh` and run `gh auth login` in a terminal.
-
-Optional:
-
-- **Notifications**, to hear when an agent finishes or needs you.
-- **Skills and MCP servers**, extra tools your agents can use.
-
-Once the required rows are done, the card goes away on its own.
-
-## Where data lives
-
-- **App data**: Philium's own database, settings and stored secrets live in the standard app data folder for the id `app.philium`.
-  - macOS: `~/Library/Application Support/app.philium`
-  - Windows: `%APPDATA%\app.philium`
-  - Linux: `~/.local/share/app.philium`
-- **HAL configuration**: `~/.hal/hal.yaml`, or the file named by `HAL_CONFIG`.
-- **Per repository**: an optional `.philium/` folder in the repo, for example `.philium/review-policy.yml`. This belongs to the repo and is yours to commit or ignore.
-
-Agents are not allowed to read Philium's own app data folder.
-
-## Reset
-
-To start fresh:
-
-1. Quit Philium.
-2. Delete the app data folder listed above for your platform.
-3. Open Philium again. The Get set up card returns.
-
-This removes Philium's settings, history and stored secrets. It does not touch your repositories, any `.philium/` folders in them, or `~/.hal`. Remove those yourself if you want a completely clean slate.
-
-## Roadmap
-
-Philium is in active development and not yet published. See [docs/PUBLIC-RELEASE.md](docs/PUBLIC-RELEASE.md) for what remains before it goes public.
-
-## Contributing
-
-Contributions are welcome. Read [CONTRIBUTING.md](CONTRIBUTING.md) and the [Code of Conduct](CODE_OF_CONDUCT.md) before opening an issue or pull request.
-
-## Star History
-
-<a href="https://star-history.com/#fimgu/philium&Date">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/svg?repos=fimgu/philium&type=Date&theme=dark">
-    <source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/svg?repos=fimgu/philium&type=Date">
-    <img alt="Star History Chart" src="https://api.star-history.com/svg?repos=fimgu/philium&type=Date">
-  </picture>
-</a>
+See the [architecture and integration plan](docs/ENDURANCE.md) for backend requirements and the [contributing guide](CONTRIBUTING.md) for builds, tests and schema regeneration.
 
 ## License
 

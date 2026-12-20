@@ -16,10 +16,9 @@ labels: bug
 
 ## Environment
 
-- Philium version or commit:
-- HAL version or commit:
+- Endurance version or commit:
 - OS and version:
-- Model provider:
+- Browser or desktop build
 
 ## Logs or screenshots
 

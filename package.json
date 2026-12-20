@@ -1,31 +1,33 @@
 {
-  "name": "philium",
-  "version": "0.1.3",
-  "description": "",
+  "name": "endurance",
+  "private": true,
+  "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "vite build",
+    "build": "tsc && vite build",
     "tauri": "tauri",
-    "sidecar": "sh scripts/sidecar.sh"
+    "test": "npm run build && node --test tests/*.test.mjs",
+    "contract": "node scripts/generate-contract.mjs",
+    "fixture": "node scripts/tars-fixture.mjs",
+    "model": "node scripts/model-preview.mjs",
+    "local": "node scripts/local.mjs"
   },
-  "keywords": [],
-  "author": "",
-  "license": "MIT",
-  "type": "module",
   "devDependencies": {
-    "@tauri-apps/cli": "^2.12.4",
-    "vite": "^6.4.6",
-    "vite-plugin-solid": "^2.11.16"
+    "@tauri-apps/cli": "^2.13.1",
+    "json-schema-to-typescript": "^16.0.0",
+    "puppeteer-core": "^26.3.0",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.4",
+    "vite-plugin-solid": "^2.11.17",
+    "yaml": "^2.9.1"
   },
   "dependencies": {
-    "@tauri-apps/api": "^2.12.4",
-    "@xterm/addon-fit": "^0.11.0",
+    "@novnc/novnc": "^1.7.0",
+    "@tauri-apps/api": "^2.13.0",
     "@xterm/xterm": "^6.0.0",
-    "entities": "^6.0.1",
-    "katex": "^0.19.1",
+    "eventsource-parser": "^4.1.3",
     "lowlight": "^3.3.0",
-    "marked": "^18.2.1",
-    "solid-js": "^1.9.19"
-  },
-  "private": "true"
+    "marked": "^18.4.2",
+    "solid-js": "^1.9.21"
+  }
 }

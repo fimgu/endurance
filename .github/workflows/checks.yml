@@ -21,30 +21,17 @@ jobs:
           node-version: lts/*
           check-latest: true
       - run: npm ci
-      - run: npm ci --prefix scripts/render
-      - run: npm run build
-      - run: npm run build -- --mode fixture
-      - name: Run frontend tests
+      - name: Test offline and connected Endurance workflows
         run: |
           export CHROME="$(command -v google-chrome)"
-          test -n "$CHROME"
-          node --test src/lib/*.test.js scripts/render/*.test.mjs
-          node scripts/render/render.mjs "$RUNNER_TEMP/philium-render" --only=agents,code,stats,providers,repos --sets=populated
+          test -x "$CHROME"
+          npm test
 
-  macos:
-    # HAL is a separate repository. Private source and checkout credentials are
-    # available only on trusted main-branch runs.
-    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && vars.PHILIUM_HAL_REPOSITORY != ''
+  desktop:
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@main
         with:
-          persist-credentials: false
-      - uses: actions/checkout@main
-        with:
-          repository: ${{ vars.PHILIUM_HAL_REPOSITORY }}
-          token: ${{ secrets.PHILIUM_HAL_READ_TOKEN || github.token }}
-          path: ci-hal
           persist-credentials: false
       - uses: actions/setup-node@main
         with:
@@ -52,13 +39,5 @@ jobs:
           check-latest: true
       - run: rustup update stable
       - run: npm ci
-      - run: npm run build
-      - name: Build HAL sidecar
-        run: npm run sidecar
-        env:
-          HAL_DIR: ${{ github.workspace }}/ci-hal
-          RUSTUP_TOOLCHAIN: stable
-      - run: cargo +stable test --locked --manifest-path src-tauri/Cargo.toml
-      - run: npm run tauri -- build --bundles app
-        env:
-          RUSTUP_TOOLCHAIN: stable
+      - run: npm run tauri -- build --debug --no-bundle
+      - run: cargo test --locked --manifest-path src-tauri/Cargo.toml

@@ -1,0 +1,30 @@
+.inspector {
+  width: min(660px, 94vw);
+  max-height: 90vh;
+  padding: 0;
+  background: var(--canvas);
+  color: var(--ink);
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  box-shadow: 0 18px 70px #0002;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+.inspector[open] { display: flex; flex-direction: column }
+.inspector::backdrop { background: #14161566 }
+.inspector-bar { display: flex; align-items: center; padding: 12px 16px; border-bottom: 1px solid var(--line) }
+.inspector h2 { margin-right: auto; font-size: 16px; font-weight: 600 }
+.inspector h3 { margin: 0 0 6px; font-size: 14px; font-weight: 600 }
+.inspector-body { overflow: auto; padding: 18px 22px }
+.inspector section + section { margin-top: 20px }
+.inspector button { padding: 6px 10px; margin: 2px 6px; background: var(--rail); overflow-wrap: anywhere }
+.inspector button:hover, .inspector button[aria-pressed=true] { background: var(--selected) }
+.inspector button:disabled { opacity: .65 }
+.inspector [role=alert] { color: var(--accent) }
+.inspector details { margin: 0; border-top: 0 }
+.inspector details[open] { padding-bottom: 10px }
+.inspector summary { color: var(--ink) }
+.inspector pre { white-space: pre-wrap; background: var(--rail); padding: 12px; border-radius: 8px }
+.inspector-agent { margin: 6px 0 0 12px; padding-left: 6px; border-left: 1px solid var(--line) }
+.inspector-media { height: min(50vh, 420px); margin: 10px 0; overflow: auto; background: black }
+.inspector-media .xterm { width: max-content }

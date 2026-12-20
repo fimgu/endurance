@@ -1,0 +1,27 @@
+.reply > * + *, .reply li + li { margin-top: .55em }
+.reply p { white-space: normal }
+.reply ul, .reply ol { margin-bottom: 0; padding-left: 1.4em }
+.reply [role=heading] { margin: 1.1em 0 .45em; font-weight: 650; line-height: 1.35 }
+.reply [aria-level="1"] { font-size: 1.32em }
+.reply [aria-level="2"] { font-size: 1.18em }
+.reply > :first-child { margin-top: 0 }
+.reply blockquote { margin-inline: 0; padding-left: 1em; border-left: 3px solid var(--line); color: var(--subtle) }
+.reply a { color: var(--accent); text-underline-offset: .15em }
+.reply hr { border: none; border-top: 1px solid var(--line) }
+.reply :not(pre) > code { font-size: .9em; background: var(--rail); padding: 2px 4px; border-radius: 4px }
+.reply .data-table { overflow-x: auto }
+.reply table { border-collapse: collapse; font-size: .92em }
+.reply th, .reply td { padding: .35em .75em; text-align: left; border: 1px solid var(--line) }
+.reply th { background: var(--rail) }
+.thread .copy { color: var(--subtle); font-size: 12px; padding: 4px 7px }
+.thread .copy:hover { color: var(--ink); background: var(--selected) }
+.thread article > .copy { margin: 4px 0 0 -7px }
+.snippet { background: var(--rail); border: 1px solid var(--line); border-radius: 12px; overflow: hidden }
+.snippet > div { padding: 5px 8px 5px 14px; display: flex; justify-content: space-between; align-items: center; gap: 8px; color: var(--subtle); font-size: 12px; border-bottom: 1px solid var(--line) }
+.snippet pre, .tool-activity pre { font-size: 13px; line-height: 1.55; margin: 0; padding: 14px; overflow: auto; tab-size: 2 }
+.snippet .hljs-comment, .tool-activity summary span { color: var(--subtle) }
+.snippet .hljs-keyword, .snippet .hljs-literal { color: var(--accent) }
+.snippet .hljs-string, .snippet .hljs-title { color: light-dark(#24634c, #8bd1bb) }
+.tool-activity summary code { color: var(--ink); margin-right: .55em }
+.tool-activity pre { background: var(--rail); margin: 4px 0 14px; max-height: 20em; border-radius: 8px; white-space: pre-wrap }
+.thread article.tool + article.tool { margin-top: -25px }

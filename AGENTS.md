@@ -1,14 +1,18 @@
-# Philium agent guide
+# Endurance agent guide
 
-## UI verification and screenshots
-
-- Use the visible Philium browser tab for UI walkthroughs and PR screenshots. Prefer a local preview with sample data so the user can follow along without exposing account details.
-- For a fixture preview, run `npm run build -- --mode fixture`, then `node scripts/render/render.mjs --serve --port="$PHILIUM_PORT_BASE"`. Open the printed URL in the Philium browser and use its screenshot tool. Stop the server when finished.
-- README screenshots (review, agents, Changes, Running panel and more) come from `node scripts/render/showcase.mjs docs/assets/screenshots` after `npx vite build`. Fixtures live in `scripts/render/showcase-fixtures.js`. Add `?set=failing` to a fixture preview URL to check that load errors show on screen.
-- Headless runs are useful for automated regression checks. Say when a run uses a separate headless browser, and never use one to bypass a browser permission denial.
+Read [the product and architecture plan](docs/ENDURANCE.md) for milestones, TARS ownership and exit checks. Keep changes small enough to review independently. Separate mechanical moves, dependency changes and behavior changes when practical.
 
 ## Engineering rules
 
-- **Always latest, never stale pins.** Philium must always use the latest versions, client fingerprints and model IDs. Resolve them at runtime (registry, live catalog, server response). Never hardcode a value that goes stale: a hardcoded `claude-cli/2.1.280` user agent once broke every Claude request.
-  - Any unavoidable literal (fallback floor or security pin) lives only in `src-tauri/src/pins.rs`, with a written reason and how it is kept current. Reference it as `crate::pins::NAME`.
-  - `pins::tests::no_stale_pins` scans `src-tauri/src/**/*.rs` and `src/**/*.{js,jsx}` (outside tests) for `name/1.2.3`, `client_version=`, `image:tag`, dated versions and `claude-`/`gpt-`/`gemini-` model IDs, and fails on anything not in `pins.rs`. Do not weaken it to make a change pass.
+- Resolve the latest versions, client fingerprints and model IDs at runtime through a registry, live catalog or server response. Keep model selection and agent execution in TARS.
+- Any unavoidable literal (fallback floor or security pin) belongs only in `src-tauri/src/pins.rs`. Explain why it is necessary and how it stays current. Reference it as `crate::pins::NAME`.
+- `pins::tests::no_stale_pins` scans `src-tauri/src/**/*.rs` and `src/**/*.{js,jsx,ts,tsx}` outside tests for client versions, image tags, dated versions and model IDs. Do not weaken the check to make a change pass.
+- Keep sample data synthetic. Separate fixture behavior from the API contract. TARS v1 live views are read-only.
+- Keep the native shell small. Do not add a local agent runtime, provider gateway or general-purpose native command bridge.
+
+## UI verification and screenshots
+
+- Use the visible workspace browser tab for walkthroughs and PR screenshots. Prefer a local preview with sample data. Keep credentials and real account details out of screenshots.
+- Run `npm run dev`, open the printed URL in the visible browser and use its screenshot tool. Stop the server you started when finished. The current shell uses in-memory examples by default.
+- Use `npm test` for automated regression checks. Say when a run uses a separate headless browser. Never use one to bypass a browser permission denial.
+- For native changes also run the desktop build and Rust checks in [CONTRIBUTING.md](CONTRIBUTING.md). State what was verified on the desktop and what was checked only in a browser.
